@@ -427,6 +427,19 @@ def _kotoba_none_frontend(frontend):
         'const cmExtraChoiceId=' + json.dumps(KOTOBA_EXTRA_CHOICE_ID) + ';\n'
     )
     patches = (
+        ('.cm-spoken-choices li{text-align:center;border-width:1px;cursor:default}',
+         '.cm-spoken-choices li{text-align:center;border-width:1px;cursor:default}\n'
+         '.cm-spoken-choices .choice.cm-voice-candidate{background:#fff0b5;border-color:#94600c;'
+         'box-shadow:inset 0 0 0 1px #94600c}'),
+        ('function cmVoiceAnswerPanel(state, choices) {',
+         'function cmVoiceAnswerPanel(state, choices, choiceList) {'),
+        ('cmVoiceAnswerPanel(cmQuestionAudio,answers)', 'cmVoiceAnswerPanel(cmQuestionAudio,answers,choices)'),
+        ('  match=value;\n  result.hidden=match===null;',
+         """  match=value;
+  choices.forEach((choice,index)=>{
+   choiceList.children[index].classList.toggle('cm-voice-candidate',choice===match);
+  });
+  result.hidden=match===null;"""),
         ('let cmDrawChoices=[];', config + KOTOBA_NONE_FRONTEND + 'let cmDrawChoices=[];'),
         ('if(session.tracked)ensureCounts(k,level).started++;',
          'cmPlanNoneChoice(session,ordered,ids,fromPlan);if(session.tracked)ensureCounts(k,level).started++;'),
