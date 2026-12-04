@@ -378,39 +378,79 @@ KOTOBA_NONE_DISTRACTORS = {
 }
 
 KOTOBA_NONE_FRONTEND = r"""const CM_NONE_CHOICE='どれでもない';
-function cmHasNoneDistractors(q){
- return q.options.length===4 || Object.hasOwn(cmNoneDistractors,q.id);
+// Each question independently has the same chance as one of the four visible slots.
+const CM_NONE_RATE=0.25;
+function cmWrongValues(q){
+ return Array.isArray(q.options)?q.options.filter(value=>value!==q.answer):[];
+}
+function cmExtraDistractor(q,s){
+ if(Object.hasOwn(cmNoneDistractors,q.id))return cmNoneDistractors[q.id];
+ return s&&s.noneExtras&&Object.hasOwn(s.noneExtras,q.id)?s.noneExtras[q.id]:undefined;
+}
+function cmHasNoneDistractors(q,s=session){
+ const wrong=cmWrongValues(q);
+ return wrong.length===3||(wrong.length===2&&cmExtraDistractor(q,s)!==undefined);
+}
+// Borrow a third wrong choice from another question of the same menu.
+// Values that could also be a correct answer for q are excluded.
+function cmPickExtraDistractor(q,pool){
+ if(q.kind==='reading'||!q.answer)return undefined;
+ const blocked=new Set([q.word,q.answer,...q.options].filter(Boolean));
+ for(const o of pool){
+  if(o.word&&o.word===q.word&&o.answer)blocked.add(o.answer);
+  if(o.answer&&o.answer===q.word&&o.word)blocked.add(o.word);
+ }
+ const seen=new Set(),candidates=[];
+ for(const o of pool){
+  if(o.id===q.id||o.word===q.word||!Array.isArray(o.options))continue;
+  for(const value of o.options){
+   if(typeof value!=='string'||!value.trim()||blocked.has(value)||seen.has(value))continue;
+   seen.add(value);candidates.push(value);
+  }
+ }
+ if(!candidates.length)return undefined;
+ const size=q.options.reduce((sum,value)=>sum+String(value).length,0)/q.options.length;
+ const close=shuffle(candidates).sort((a,b)=>Math.abs(a.length-size)-Math.abs(b.length-size));
+ return close[Math.floor(Math.random()*Math.min(5,close.length))];
 }
 function cmPlanNoneChoice(s,ordered,weak,fromPlan){
  if(s.kind==='explain')return;
- const eligible=new Set(ordered.filter(cmHasNoneDistractors).map(q=>q.id));
- let positions=s.ids.flatMap((id,index)=>eligible.has(id)?[index]:[]);
- // Occasionally include an eligible question without displacing weak questions or breaking passage pairs.
- if(!positions.length && !fromPlan && s.mode!=='review' && s.kind!=='reading' && eligible.size && Math.random()<.5){
-  const last=s.ids.length-1;
-  if(last>=0 && !weak.includes(s.ids[last])){
-   s.ids[last]=eligible.values().next().value;
-   positions=[last];
+ s.noneExtras={};
+ const positions=[];
+ s.ids.forEach((id,index)=>{
+  const q=bank.find(item=>item.id===id);
+  if(!q||!Array.isArray(q.options)||Math.random()>=CM_NONE_RATE)return;
+  const wrong=cmWrongValues(q);
+  if(wrong.length===2&&!Object.hasOwn(cmNoneDistractors,q.id)&&!Object.hasOwn(s.noneExtras,q.id)){
+   const extra=cmPickExtraDistractor(q,ordered);
+   if(extra!==undefined)s.noneExtras[q.id]=extra;
   }
- }
- s.noneChoiceIndex=positions.length?positions[Math.floor(Math.random()*positions.length)]:null;
+  if(cmHasNoneDistractors(q,s))positions.push(index);
+ });
+ s.noneChoiceIndexes=positions;
+ s.noneChoiceIndex=positions.length?positions[0]:null;
 }
 function cmVisibleChoiceValues(q,variant){
  if(!variant)return q.options;
- const wrong=q.options.filter(value=>value!==q.answer);
+ const wrong=cmWrongValues(q);
  if(variant==='none_correct_v1'){
-  return wrong.length===3?wrong:[...wrong,cmNoneDistractors[q.id]];
+  return wrong.length===3?wrong:[...wrong,cmExtraDistractor(q,session)];
  }
  return [q.answer,...wrong.slice(0,2)];
 }
+function cmIsNoneCorrectIndex(){
+ return Array.isArray(session.noneChoiceIndexes)?
+  session.noneChoiceIndexes.includes(session.index):session.noneChoiceIndex===session.index;
+}
 function cmCurrentChoiceVariant(q){
  if(q.kind==='explain'||!Object.hasOwn(session,'noneChoiceIndex'))return null;
- return session.noneChoiceIndex===session.index&&cmHasNoneDistractors(q)?
+ return cmIsNoneCorrectIndex()&&cmHasNoneDistractors(q)?
   'none_correct_v1':'none_option_v1';
 }
 function cmEventChoiceId(q,m,value){
  if(value===CM_NONE_CHOICE)return cmNoneChoiceId;
- if(Object.hasOwn(cmNoneDistractors,q.id)&&value===cmNoneDistractors[q.id])return cmExtraChoiceId;
+ const extra=cmExtraDistractor(q,session);
+ if(extra!==undefined&&value===extra&&!Object.hasOwn(m.choices,value))return cmExtraChoiceId;
  return m.choices[value];
 }
 function cmNoneFeedbackSentence(){
@@ -645,7 +685,8 @@ def _kotoba_presented_choices(payload, question, question_id):
         valid = shown <= original and correct in shown
     elif variant == 'none_correct_v1':
         wrong = original - {correct}
-        if len(wrong) == 2 and question_id.rsplit(':', 1)[0] in KOTOBA_NONE_DISTRACTORS:
+        # Three-choice questions borrow one extra wrong choice (hand-written or from the same menu).
+        if len(wrong) == 2:
             wrong.add(KOTOBA_EXTRA_CHOICE_ID)
         valid = shown == wrong
         correct = KOTOBA_NONE_CHOICE_ID
