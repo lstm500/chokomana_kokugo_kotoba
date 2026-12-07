@@ -673,6 +673,29 @@ def _kotoba_none_frontend(frontend):
     return ''.join(parts)
 
 
+def _kotoba_default_level_frontend(frontend):
+    """難易度の初期表示は、修了していない一番易しい級。修了したら次の級を表示する。"""
+    patches = [
+        ("select.value=levelsFor(k).some(([l])=>l===config.levels[k])?config.levels[k]:defaultLevel(k);",
+         "select.value=cmDefaultOpenLevel(k);"),
+        ("select.onchange=()=>{config.levels[k]=select.value;update();persist()};",
+         "select.onchange=()=>{config.levels[k]=select.value;cmLevelPick[k]=select.value;update();persist()};"),
+        ("function home(){",
+         "let cmLevelPick={};\n"
+         "function cmLevelOpen(kind,level){return cmGraduation.remaining('kotoba.'+kind+'.'+level).length>0}\n"
+         "function cmDefaultOpenLevel(kind){\n"
+         " const list=levelsFor(kind).map(([l])=>l).filter(l=>bank.some(q=>q.kind===kind&&q.level===l));\n"
+         " // この画面で子どもが選び直した級は、修了していない限りそのまま残す。\n"
+         " const pick=cmLevelPick[kind];if(pick&&list.includes(pick)&&cmLevelOpen(kind,pick))return pick;\n"
+         " return list.find(l=>cmLevelOpen(kind,l))||list[list.length-1]||defaultLevel(kind);\n"
+         "}\n"
+         "function home(){cmLevelPick={};"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old
+        frontend = frontend.replace(old, new, 1)
+    return frontend
+
 @st.cache_resource(max_entries=2)
 def component(packed_html):
     frontend = zlib.decompress(base64.b64decode(packed_html)).decode('utf-8')
@@ -683,6 +706,7 @@ def component(packed_html):
     frontend = _kotoba_none_frontend(frontend)
     frontend = _kotoba_reason_frontend(frontend)
     frontend = _kotoba_feedback_gate_frontend(frontend)
+    frontend = _kotoba_default_level_frontend(frontend)
     clips, audio, audio_digest = _kotoba_recorded_audio()
     if clips:
         clip_ids = {text: row[0] for text, row in clips.items()}
