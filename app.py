@@ -468,19 +468,28 @@ function cmReasonShouldAsk(r){
 function cmReasonPrompt(r){
  return (r&&!r.correct&&!r.self&&session&&session.cmReasonAt===session.index&&!session.cmReasonDone)?'どうして それを えらんだか、おしえてね。':'';
 }
-function cmReasonPick(k){
+function cmReasonPick(k,choice){
  if(!session||session.cmReasonDone)return;
  session.cmReasonDone=k;persist();
- cmEmit('learning_activity',{activity_type:'reason_selected',substep_id:null,result:{reason:k,response_id:cmRecorder.last_response_id||null},observation_basis:'explicit_choice'},cmCurrentOccurrence());
+ cmEmit('learning_activity',{activity_type:'reason_selected',substep_id:null,result:{reason:k,reason_set:'v2',chose_none:choice===CM_NONE_CHOICE,response_id:cmRecorder.last_response_id||null},observation_basis:'explicit_choice'},cmCurrentOccurrence());
 }
-function cmReasonPanel(){
+function cmReasonPlain(v){return String(v??'').replace(/\[\[([^|\]]+)\|[^\]]+\]\]/g,'$1').trim()}
+// 選んだ答えによって理由の選択肢を変える（ふつうの選択肢か「どれでもない」か）。
+function cmReasonOptions(choice){
+ if(choice===CM_NONE_CHOICE)return [['no_answer','こたえが ないと おもった'],['unsure','まよって えらんだ'],['question_unclear','もんだいが よく わからなかった'],['skip','とばす']];
+ const word=cmReasonPlain(choice);
+ return [['thought_right',word&&word.length<=8?`「${word}」が こたえだと おもった`:'こたえだと おもった'],['unsure','まよって えらんだ'],['similar','ことばが にてた'],['skip','とばす']];
+}
+function cmReasonPanel(r){
  const box=el('div',{class:'cm-reason'});
  const thanks=()=>el('p',{class:'muted',text:'おしえてくれて ありがとう！'});
  if(session.cmReasonDone){if(session.cmReasonDone!=='skip')box.append(thanks());return box}
- box.append(el('p',{class:'cm-reason-q',text:'どうして それを えらんだ？'}));
+ const choice=r?.answer,word=cmReasonPlain(choice);
+ const q=choice===CM_NONE_CHOICE?'「どれでもない」を えらんだのは どうして？':word&&word.length<=8?`「${word}」を えらんだのは どうして？`:'それを えらんだのは どうして？';
+ box.append(el('p',{class:'cm-reason-q',text:q}));
  const row=el('div',{class:'cm-reason-row'});
- [['similar','ことばが にてた'],['meaning','いみで えらんだ'],['guess','なんとなく'],['skip','とばす']].forEach(([k,t])=>{
-  row.append(btn(t,()=>{cmReasonPick(k);box.replaceChildren(...(k==='skip'?[]:[thanks()]))},k==='skip'?'ghost':''));
+ cmReasonOptions(choice).forEach(([k,t])=>{
+  row.append(btn(t,()=>{cmReasonPick(k,choice);box.replaceChildren(...(k==='skip'?[]:[thanks()]))},k==='skip'?'ghost':''));
  });
  box.append(row);return box;
 }
@@ -491,7 +500,7 @@ def _kotoba_reason_frontend(frontend):
     # Ask once per session, right after the first wrong answer; tapping is optional.
     patches = (
         ('function showFeedback(p,q,r,autoRead){', KOTOBA_REASON_JS + 'function showFeedback(p,q,r,autoRead){'),
-        ("if(!r.correct&&q.kind==='group')f.append(", "if(cmReasonShouldAsk(r))f.append(cmReasonPanel());if(!r.correct&&q.kind==='group')f.append("),
+        ("if(!r.correct&&q.kind==='group')f.append(", "if(cmReasonShouldAsk(r))f.append(cmReasonPanel(r));if(!r.correct&&q.kind==='group')f.append("),
         ("return [label,correct,detail].filter(Boolean).join('：');", "return [label,correct,detail,cmReasonPrompt(r)].filter(Boolean).join('：');"),
         ('</style>', KOTOBA_REASON_CSS + '</style>'),
     )
