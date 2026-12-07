@@ -73,6 +73,7 @@ from w cross join lateral (values (
          when w.meaning_seen then '意味も×' else '意味は未出題' end
   when w.tag in ('meaning_link','shape_similar') then '「'||coalesce(w.chosen,'')||'」を選んだ'
   when w.ok_before then '前は正解'
+  when w.unit='usage' then '前後とつながらない言葉'
   when w.unit not in ('logic','reading','group','usage') then 'この言葉で正解なし'
   else null end)) f(factor,evidence)
 order by w.occurred_at $$;
@@ -86,11 +87,13 @@ with f as (select * from public.cm_kotoba_unit_facts_v1(p_profile, p_now-interva
 wk as (select case when occurred_at>=p_now-interval '7 days' then 'this' when occurred_at>=p_now-interval '14 days' then 'prev' end k, * from f),
 summ as (select k, count(*) n, count(*) filter (where is_correct) ok, count(distinct unit) units from wk where k is not null group by k),
 ra as (select read_aloud v, count(*) n, count(*) filter (where is_correct) ok from f where read_aloud is not null group by 1),
-u as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
-        row_number() over (order by count(*) desc, unit) rk from f group by unit),
-fac as (select f.unit, f.factor, count(*) n, count(*) filter (where f.occurred_at>=p_now-interval '7 days') n7 from f join u using(unit) where u.rk<=2 and f.factor is not null group by 1,2),
+u0 as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
+        row_number() over (order by count(*) desc, unit) rk, count(*) filter (where not is_correct) ng from f group by unit),
+-- レポートに載せる単元：誤答5問以上、練習量の多い順に最大6単元
+u as (select u0.*, (ng>=5 and row_number() over (partition by ng>=5 order by rk)<=6) sel from u0),
+fac as (select f.unit, f.factor, count(*) n, count(*) filter (where f.occurred_at>=p_now-interval '7 days') n7 from f join u using(unit) where u.sel and f.factor is not null group by 1,2),
 ex as (select unit, factor, jsonb_agg(jsonb_build_object('word',word,'sub',sub,'evidence',evidence,'chosen',chosen_text,'correct',correct_text,'reason',reason) order by occurred_at desc) filter (where rn<=3) items
-       from (select y.*, row_number() over (partition by y.unit,y.factor order by occurred_at desc) rn from (select distinct on (f.unit,f.factor,f.word) f.* from f join u using(unit) where u.rk<=2 and f.factor is not null order by f.unit,f.factor,f.word,f.occurred_at desc) y) z group by 1,2)
+       from (select y.*, row_number() over (partition by y.unit,y.factor order by occurred_at desc) rn from (select distinct on (f.unit,f.factor,f.word) f.* from f join u using(unit) where u.sel and f.factor is not null order by f.unit,f.factor,f.word,f.occurred_at desc) y) z group by 1,2)
 select jsonb_build_object(
  'generated_at', p_now, 'rule','kotoba-unit-diag-v1',
  'summary', (select jsonb_object_agg(k, jsonb_build_object('answers',n,'correct',ok,'units',units)) from summ),
@@ -99,7 +102,7 @@ select jsonb_build_object(
  'week_start', to_char((p_now-interval '7 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'),
  'units', (select coalesce(jsonb_agg(jsonb_build_object('unit',u.unit,'answers',u.n,'correct',u.ok,'answers_7d',u.n7,
      'factors',(select coalesce(jsonb_agg(jsonb_build_object('factor',fac.factor,'n',fac.n,'n7',fac.n7) order by fac.n desc),'[]') from fac where fac.unit=u.unit),
-     'examples',(select coalesce(jsonb_object_agg(ex.factor,ex.items),'{}') from ex where ex.unit=u.unit)) order by u.rk),'[]') from u where u.rk<=2),
- 'other_units', (select coalesce(jsonb_agg(jsonb_build_object('unit',unit,'answers',n,'correct',ok) order by rk),'[]') from u where rk>2)) $$;
+     'examples',(select coalesce(jsonb_object_agg(ex.factor,ex.items),'{}') from ex where ex.unit=u.unit)) order by u.rk),'[]') from u where u.sel),
+ 'other_units', (select coalesce(jsonb_agg(jsonb_build_object('unit',unit,'answers',n,'correct',ok) order by rk),'[]') from u where not sel)) $$;
 revoke all on function public.cm_kotoba_weekly_report_v1(text,timestamptz) from public,anon,authenticated;
 grant execute on function public.cm_kotoba_weekly_report_v1(text,timestamptz) to service_role;
