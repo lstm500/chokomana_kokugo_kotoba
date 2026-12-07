@@ -1,4 +1,5 @@
--- ことば：ミスの種類の推定（2026-12-07）
+-- ことば：ミスの種類の推定（2026-12-07、v2：全単元共通の5分類。「その他」をなくした）
+-- 分類：わからない／似た言葉と取りちがえた（札が意味・形）／決まった言い方を覚えていない（穴埋め）／場面・文に当てはめられない（場面・使い方・読解・論理）／意味を知らない（残り）
 -- 対象: keewulninyoeylgflshb（適用済み）。この内容は再現用の控え。
 -- 選択肢の札は tools/kotoba_choice_tags.py で作り、chokomana_kotoba_choice_tags に登録する。
 -- 札: correct / meaning_link（意味が近い・反対の言葉）/ shape_similar（形が似た言葉）/ other
@@ -15,10 +16,10 @@ grant all on public.chokomana_kotoba_choice_tags to service_role;
 create or replace function public.cm_kotoba_error_label(p_type text) returns text language sql immutable set search_path='' as $$
  select case p_type
   when 'dont_know' then 'わからない'
-  when 'none_overlooked' then '「どれでもない」を見落とした'
-  when 'none_overused' then '「どれでもない」を選びすぎた'
-  when 'meaning_link' then '意味が近い（反対の）言葉と取りちがえた'
-  when 'shape_similar' then '形が似た言葉に引っぱられた'
+  when 'confused' then '似た言葉と取りちがえた'
+  when 'meaning' then '意味を知らない'
+  when 'apply' then '場面・文に当てはめられない'
+  when 'recall' then '決まった言い方を覚えていない'
   else 'その他' end $$;
 
 -- 誤答1件ごとの推定（最初の回答だけ、自動採点の問題だけ）。理由ボタンの答えは reason 列。
@@ -55,10 +56,10 @@ language sql stable set search_path='' as $$
       and ct.choice_id=coalesce(r.p->>'correct_choice_id', q.qp->'correct_answer_spec'->>'choice_id')
  cross join lateral (select case
    when r.p->>'response_status'='dont_know' then 'dont_know'
-   when r.p->>'correct_choice_id'='choice-none-of-these-v1' then 'none_overlooked'
-   when r.p->'response_value'->>'choice_id'='choice-none-of-these-v1' then 'none_overused'
-   when t.tag in ('meaning_link','shape_similar') then t.tag
-   else 'other' end typ) x
+   when t.tag in ('meaning_link','shape_similar') then 'confused'
+   when split_part(q.qp->'skill_ids'->>1,'.',3)='cloze' then 'recall'
+   when split_part(q.qp->'skill_ids'->>1,'.',3)='scene' or split_part(q.qp->'skill_ids'->>0,'.',2) in ('usage','reading','logic') then 'apply'
+   else 'meaning' end typ) x
  order by r.occurred_at $$;
 revoke all on function public.cm_kotoba_error_facts_v1(text,timestamptz,timestamptz) from public,anon,authenticated;
 grant execute on function public.cm_kotoba_error_facts_v1(text,timestamptz,timestamptz) to service_role;
