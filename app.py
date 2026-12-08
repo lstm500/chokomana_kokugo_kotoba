@@ -1005,7 +1005,7 @@ function cmNfStopMic(discard=true){
 function cmNfShow(p,q,r){
  const st=cmNfState()||(cmNfSet({phase:'ask'}),cmNfState());
  // 読み込み直しなどで途中の状態が残ったときは、やり直せる状態に戻す。
- if((st.phase==='recording'&&!cmNfRec)||((st.phase==='transcribing'||st.phase==='judging')&&!st.requestId))cmNfSet({phase:st.phase==='judging'&&st.transcript?'confirm':'ask'});
+ if((st.phase==='recording'&&!cmNfRec)||((st.phase==='transcribing'||st.phase==='judging')&&!st.requestId&&!st.checkId))cmNfSet({phase:st.phase==='judging'&&st.transcript?'confirm':'ask'});
  cmSetPhase('feedback');
  const box=el('div',{class:'feedback cm-nf',role:'status'});
  box.append(el('strong',{text:'[[正解|せいかい]]！「どれでもない」だね。'}));
@@ -1067,16 +1067,39 @@ function cmNfRecord(q){
  setTimeout(()=>{if(!run.done){try{engine.abort()}catch(x){}fail('[[聞|き]]こえなかったよ。もう[[一度|いちど]][[話|はな]]してね。')}},15000);
 }
 // 聞こえた言葉をすぐに出し、漢字とふりがなを付けた表示はあとから差し替える。
+// 正解の言葉とそのまま同じなら、AIを待たずにその場で正解にする。
+function cmNfNorm(v){
+ return String(v||'').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$1').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60))
+  .replace(/[\s　。、．，,.!！?？「」『』（）()・〜~ー-]/g,'');
+}
+function cmNfAnswerForms(q){
+ const src=String(kotobaAdultSource(q.answer,q)||q.answer||'');
+ const reading=src.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2');
+ return [...new Set([q.answer,displayText(q.answer,q),src,reading].map(cmNfNorm).filter(Boolean))];
+}
+// 聞こえた言葉が出た時点で、ふりがな付きの表示と判定を裏で同時に始めておく。
+// 子どもが「この答えで答える」を押したときには、たいてい結果ができあがっている。
 function cmNfHeard(q,outs){
  if(!session||!cmNfState())return;
+ const transcript=outs[0].slice(0,200),alternatives=outs.slice(0,5).map(v=>v.slice(0,200));
+ const forms=cmNfAnswerForms(q),exact=alternatives.some(v=>forms.includes(cmNfNorm(v)));
+ if(exact){
+  // 正解の言葉そのもの：表示も判定もその場で決まる（AIを使わない）
+  const shown=String(kotobaAdultSource(q.answer,q)||q.answer);
+  cmNfSet({phase:'confirm',requestId:null,error:'',transcript,display:shown.includes('[[')?shown:'',alternatives,confirmRead:false,checkId:null,
+   check:{correct:true,heard:shown,comment:'その[[通|とお]]り！'}});
+  drawQuestion();return;
+ }
  const id=cmUuid();
- cmNfSet({phase:'confirm',requestId:null,error:'',transcript:outs[0].slice(0,200),display:'',alternatives:outs.slice(0,5).map(v=>v.slice(0,200)),confirmRead:false,displayRequestId:id});
+ cmNfSet({phase:'confirm',requestId:null,error:'',transcript,display:'',alternatives,confirmRead:false,checkId:id,check:null,displayRequestId:id});
  drawQuestion();
- const value={action:'none_followup_display',request_id:id,writer:cm.writer,transcript:outs[0].slice(0,200)};
+ const value={action:'none_followup_check',request_id:id,writer:cm.writer,...cmNfQuestionInfo(q),transcript,alternatives};
  post('streamlit:setComponentValue',{dataType:'json',value});
- let n=0;const again=setInterval(()=>{const st=cmNfState();if(!st||st.displayRequestId!==id||++n>20){clearInterval(again);if(st&&st.displayRequestId===id){cmNfSet({displayRequestId:null});drawQuestion()}return}
-  post('streamlit:setComponentValue',{dataType:'json',value:{...value,resend:n,writer:cm.writer}})},1200);
+ let n=0;const again=setInterval(()=>{const st=cmNfState();if(!st||st.checkId!==id||++n>60){clearInterval(again);
+   if(st&&st.checkId===id){cmNfSet({checkId:null,displayRequestId:null});if(st.phase==='judging')cmNfSet({phase:'confirm',error:'AIにつながらなかったよ。もう[[一度|いちど]][[押|お]]してね。'});drawQuestion()}return}
+  post('streamlit:setComponentValue',{dataType:'json',value:{...value,resend:n,writer:cm.writer}})},600);
 }
+
 async function cmNfRecordAudio(q){
  if(cmNfRec)return;
  try{stopSpeech()}catch(e){}
@@ -1106,9 +1129,9 @@ function cmNfPost(phase,value,fallbackPhase){
  post('streamlit:setComponentValue',{dataType:'json',value:body});
  let resend=0;const again=setInterval(()=>{
   const st=cmNfState();
-  if(!st||st.requestId!==id||st.phase!==phase||resend>=34){clearInterval(again);return}
+  if(!st||st.requestId!==id||st.phase!==phase||resend>=70){clearInterval(again);return}
   resend++;post('streamlit:setComponentValue',{dataType:'json',value:{...body,resend,writer:cm.writer}});
- },1200);
+ },600);
  setTimeout(()=>{const st=cmNfState();if(st&&st.requestId===id&&st.phase===phase){cmNfSet({phase:fallbackPhase,requestId:null,error:'[[時間|じかん]]がかかりすぎたよ。もう[[一度|いちど]][[答|こた]]えてね。'});drawQuestion()}},45000);
 }
 function cmNfQuestionInfo(q){
@@ -1130,15 +1153,24 @@ function cmNfSend(blob,mime,q){
 function cmNfConfirm(q){
  const st=cmNfState();if(!st||st.phase!=='confirm'||!st.transcript)return;
  try{stopSpeech()}catch(e){}
+ if(st.check){cmNfDone({correct:!!st.check.correct,heard:(String(st.display||'').includes('[[')?st.display:'')||st.check.heard||st.transcript,comment:st.check.comment||''});return}
+ if(st.checkId){cmNfSet({phase:'judging',error:''});drawQuestion();return}
+ // 先読みが失敗していたときだけ、改めて判定を頼む
  cmNfPost('judging',{action:'none_followup_judge',...cmNfQuestionInfo(q),transcript:String(st.transcript).slice(0,200),alternatives:(st.alternatives||[]).slice(0,5)},'confirm');
  drawQuestion();
 }
+
 function cmNfReceive(res){
  const st=cmNfState();
- if(st&&res&&st.displayRequestId&&res.request_id===st.displayRequestId){
-  cmNfSet({displayRequestId:null});
-  if(res.status==='ok'&&res.display&&st.phase==='confirm'&&res.transcript===st.transcript){cmNfSet({display:res.display});drawQuestion()}
-  return;
+ if(st&&res&&st.checkId&&res.request_id===st.checkId){
+  const ok=res.status==='ok'&&res.transcript===st.transcript;
+  cmNfSet({checkId:null,displayRequestId:null,...(ok&&res.display?{display:res.display}:{}),...(ok&&typeof res.correct==='boolean'?{check:{correct:res.correct,heard:res.heard||'',comment:res.comment||''}}:{})});
+  const now=cmNfState();
+  if(now.phase==='judging'){
+   if(now.check){cmNfDone({correct:!!now.check.correct,heard:(String(now.display||'').includes('[[')?now.display:'')||now.check.heard||now.transcript,comment:now.check.comment||''});return}
+   cmNfSet({phase:'confirm',error:'AIにつながらなかったよ。もう[[一度|いちど]][[押|お]]してね。'});
+  }
+  drawQuestion();return;
  }
  if(!st||!res||res.request_id!==st.requestId)return;
  if(st.phase==='transcribing'){
@@ -2028,6 +2060,24 @@ def none_followup_display_text(event, key, display=none_followup_display):
     return {'status': 'ok', 'transcript': transcript, 'display': voice_test_ruby(shown.get('display') or transcript, 200)}
 
 
+def none_followup_check(event, key):
+    """聞こえた言葉の、ふりがな付きの表示と判定を同時に作る（2つのAI問い合わせを並べて行う）。"""
+    from concurrent.futures import ThreadPoolExecutor
+    transcript = event.get('transcript')
+    if not isinstance(transcript, str) or not transcript.strip() or len(transcript) > 200:
+        return {'status': 'invalid'}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        shown = pool.submit(none_followup_display_text, {'transcript': transcript}, key)
+        judged = pool.submit(none_followup_judge, event, key)
+        shown, judged = shown.result(), judged.result()
+    out = {'status': judged.get('status', 'unavailable'), 'transcript': transcript}
+    if shown.get('status') == 'ok':
+        out['display'] = shown.get('display')
+    if judged.get('status') == 'ok':
+        out.update(correct=judged.get('correct'), heard=judged.get('heard'), comment=judged.get('comment'))
+    return out
+
+
 def none_followup_judge(event, key, grade=none_followup_grade):
     """子どもが「この こたえで こたえる」を押した言葉を、ほんとうの正解と照らし合わせる。"""
     transcript = event.get('transcript')
@@ -2330,7 +2380,7 @@ def main():
         st.session_state['voice_ai_result']={**result,'request_id':request_id}
         st.rerun()
         return
-    if event.get('action') in ('none_followup_transcribe','none_followup_display','none_followup_judge'):
+    if event.get('action') in ('none_followup_transcribe','none_followup_display','none_followup_check','none_followup_judge'):
         request_id=event.get('request_id')
         previous=st.session_state.get('none_followup_result') or {}
         if not isinstance(request_id,str) or not re.fullmatch(r'[a-f0-9-]{36}',request_id) or request_id==previous.get('request_id'):
@@ -2343,7 +2393,7 @@ def main():
             jobs=st.session_state.setdefault('cm_nf_jobs',{})
             job=jobs.get(request_id)
             if job is None:
-                fn={'none_followup_transcribe':none_followup_transcribe,'none_followup_display':none_followup_display_text}.get(event.get('action'),none_followup_judge)
+                fn={'none_followup_transcribe':none_followup_transcribe,'none_followup_display':none_followup_display_text,'none_followup_check':none_followup_check}.get(event.get('action'),none_followup_judge)
                 for old_id in [k for k,v in jobs.items() if v.done()]:jobs.pop(old_id,None)
                 jobs[request_id]=_cm_nf_executor().submit(fn,dict(event),ai_key)
                 return
