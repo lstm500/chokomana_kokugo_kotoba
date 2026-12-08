@@ -717,6 +717,74 @@ def _kotoba_default_level_frontend(frontend):
         frontend = frontend.replace(old, new, 1)
     return frontend
 
+def _kotoba_interval_merge_frontend(frontend):
+    """学習時間の記録（time_interval_closed）は1問ごとにまとめる。
+    1問につき「回答時間（問題表示→回答）」1件と「回答後（正誤・解説）」1件。
+    状態（考えている・読み上げ中など）の切り替えや5秒ごとの保存では区切らない。
+    非表示・一時停止など除外時間は、従来どおり別の区間として記録する（時間の合計は変わらない）。"""
+    old_close = (
+        "function cmCloseInterval(){\n const nowMono=performance.now(),nowWall=Date.now();\n if(!cmIntervalStart||!cmRecorder.attempt_id)return;\n"
+        " const from=cmIntervalStart,elapsed=Math.max(0,Math.round(nowMono-from.mono)),wallGap=nowWall-from.wall;\n"
+        " cmIntervalStart={mono:nowMono,wall:nowWall};cmRecorder.last_checkpoint_at=new Date(nowWall).toISOString();\n"
+        " if(!elapsed&&!wallGap)return;\n"
+        " const bad=wallGap<0||Math.abs(wallGap-elapsed)>2000||(elapsed>30000&&!document.hidden),excluded={hidden:0,explicit_pause:0,blocking_wait:0};\n"
+        " let active=bad?null:cm.blocked?null:cmExclusion?0:elapsed;\n"
+        " if(!bad&&!cm.blocked&&cmExclusion)excluded[cmExclusion]=elapsed;\n"
+        " const occ=cmCurrentOccurrence();if(occ&&active!==null&&active>0)occ.active_ms=(occ.active_ms||0)+active;\n"
+        " cmEmit('time_interval_closed',{phase:cmPhase,start_at:new Date(from.wall).toISOString(),end_at:new Date(Math.max(from.wall,nowWall)).toISOString(),elapsed_ms:bad?null:elapsed,active_ms:active,excluded_ms:bad||cm.blocked?{hidden:null,explicit_pause:null,blocking_wait:null}:excluded,exclusion_reason:bad?'clock_or_suspension_gap':cm.blocked?'other_tab':cmExclusion,timing_quality:bad||cm.blocked?'unknown':'complete',window_instance_id:cm.writer,substep_id:null},occ);\n"
+        "}\n")
+    new_close = (
+        "let cmPend=null;\n"
+        "// まとめ中の区間を1件の記録として送る。\n"
+        "function cmIntervalFlush(){\n"
+        " const p=cmPend;cmPend=null;if(!p||p.attempt!==cmRecorder.attempt_id)return;\n"
+        " const elapsed=Math.max(0,Math.round(p.to.mono-p.from.mono)),excluded={hidden:0,explicit_pause:0,blocking_wait:0};\n"
+        " if(p.exclusion)excluded[p.exclusion]=elapsed;\n"
+        " cmRecorder.last_checkpoint_at=new Date(p.to.wall).toISOString();\n"
+        " cmEmit('time_interval_closed',{phase:p.phase,start_at:new Date(p.from.wall).toISOString(),end_at:new Date(Math.max(p.from.wall,p.to.wall)).toISOString(),elapsed_ms:elapsed,active_ms:p.exclusion?0:elapsed,excluded_ms:excluded,exclusion_reason:p.exclusion,timing_quality:'complete',window_instance_id:cm.writer,substep_id:null},p.occ);\n"
+        "}\n"
+        "// 区間を閉じるが、同じ問題・同じ段階（回答前／回答後）・同じ除外理由なら前の区間につなげる。\n"
+        "function cmCloseSegment(){\n"
+        " const nowMono=performance.now(),nowWall=Date.now();\n"
+        " if(!cmIntervalStart||!cmRecorder.attempt_id)return;\n"
+        " const from=cmIntervalStart,elapsed=Math.max(0,Math.round(nowMono-from.mono)),wallGap=nowWall-from.wall;\n"
+        " cmIntervalStart={mono:nowMono,wall:nowWall};\n"
+        " if(!elapsed&&!wallGap)return;\n"
+        " const bad=wallGap<0||Math.abs(wallGap-elapsed)>2000||(elapsed>30000&&!document.hidden);\n"
+        " const occ=cmCurrentOccurrence();\n"
+        " if(bad||cm.blocked){\n"
+        "  cmIntervalFlush();cmRecorder.last_checkpoint_at=new Date(nowWall).toISOString();\n"
+        "  cmEmit('time_interval_closed',{phase:cmPhase,start_at:new Date(from.wall).toISOString(),end_at:new Date(Math.max(from.wall,nowWall)).toISOString(),elapsed_ms:bad?null:elapsed,active_ms:null,excluded_ms:{hidden:null,explicit_pause:null,blocking_wait:null},exclusion_reason:bad?'clock_or_suspension_gap':'other_tab',timing_quality:'unknown',window_instance_id:cm.writer,substep_id:null},occ);\n"
+        "  return;\n"
+        " }\n"
+        " const exclusion=cmExclusion||null,active=exclusion?0:elapsed;\n"
+        " if(occ&&active>0)occ.active_ms=(occ.active_ms||0)+active;\n"
+        " const phase=exclusion||!occ?cmPhase:(occ.response_count>0?'feedback':'answering');\n"
+        " const key=(exclusion||'active')+'|'+phase+'|'+(occ?.id||'');\n"
+        " const joined=cmPend&&cmPend.key===key&&from.mono-cmPend.to.mono>=0&&from.mono-cmPend.to.mono<50&&from.wall-cmPend.to.wall>=0&&from.wall-cmPend.to.wall<50;\n"
+        " if(joined){cmPend.to={mono:nowMono,wall:nowWall};return;}\n"
+        " cmIntervalFlush();\n"
+        " cmPend={key,attempt:cmRecorder.attempt_id,phase,exclusion,occ,from:{mono:from.mono,wall:from.wall},to:{mono:nowMono,wall:nowWall}};\n"
+        "}\n"
+        "// 区切りの場面（回答・次の問題・終了・タブ移動など）では、まとめ中の区間も送る。\n"
+        "function cmCloseInterval(){cmCloseSegment();cmIntervalFlush();}\n")
+    patches = [
+        (old_close, new_close),
+        # 状態の切り替え・5秒ごとの保存・タブの占有切り替えでは区切らない
+        ("function cmSetPhase(phase,exclusion=null){cmCloseInterval();",
+         "function cmSetPhase(phase,exclusion=null){cmCloseSegment();"),
+        ("setInterval(()=>{if(!cm.ready)return;cmCloseInterval();cmCheckpoint();",
+         "setInterval(()=>{if(!cm.ready)return;cmCloseSegment();cmCheckpoint();"),
+        ("async function sendSnapshot({onlyIfNeeded=false}={}){\n cmCloseInterval();cmCheckpoint();",
+         "async function sendSnapshot({onlyIfNeeded=false}={}){\n cmCloseSegment();cmCheckpoint();"),
+        ("function cmSetTabBusy(source,busy){\n if(cm[source]===busy)return;\n cmCloseInterval();",
+         "function cmSetTabBusy(source,busy){\n if(cm[source]===busy)return;\n cmCloseSegment();"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend
+
 KOTOBA_VOICE_TEST_JS = r"""
 // ---- テスト（ためし）：声でそのまま答える ----
 var cmVtQuestions=[],cmVt=null;
@@ -892,6 +960,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_feedback_gate_frontend(frontend)
     frontend = _kotoba_default_level_frontend(frontend)
     frontend = _kotoba_voice_test_frontend(frontend)
+    frontend = _kotoba_interval_merge_frontend(frontend)
     clips, audio, audio_digest = _kotoba_recorded_audio()
     if clips:
         clip_ids = {text: row[0] for text, row in clips.items()}
