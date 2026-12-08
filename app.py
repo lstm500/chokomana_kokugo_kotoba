@@ -819,6 +819,14 @@ function cmVtStart(){
 function cmVtQuestion(){return cmVtQuestions[cmVt.index]}
 function cmVtSpeak(text){if(config.voice&&text){stopSpeech();speak(String(text).replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2'))}}
 var CM_VT_MARK={correct:['○','せいかい！','cm-vt-ok'],partial:['△','おしい！','cm-vt-part'],wrong:['×','ざんねん','cm-vt-ng']};
+function cmVtCheckRow(){
+ const row=el('div',{class:'cm-vt-check'});
+ if(cmVt?.audioUrl)row.append(btn('🔊 おくった ろくおんを きく',()=>{try{stopSpeech();const a=new Audio(cmVt.audioUrl);a.play()}catch(e){}},'ghost'));
+ const l=cmVt?.levels;
+ if(l&&!l.error)row.append(el('p',{class:'muted cm-vt-raw',text:`（ろくおんの おおきさ：いちばん大きい音 ${l.peak_dbfs}dB・こえと しずかな ところの差 ${l.voice_minus_floor_db}dB・${l.duration_s}びょう）`}));
+ else if(l&&l.error)row.append(el('p',{class:'muted cm-vt-raw',text:'（ろくおんの おおきさを はかれませんでした：'+l.error+'）'}));
+ return row;
+}
 function cmVtRender(readQuestion){
  if(view!=='voicetest'||!cmVt)return;
  back('テスト（こえで こたえる）');
@@ -851,6 +859,7 @@ function cmVtRender(readQuestion){
   if(r.grade==='unclear'){
    area.append(el('p',{class:'cm-vt-heard',text:r.comment||'うまく きこえなかったよ。もういちど はなしてね。'}));
    if(r.transcript)area.append(el('p',{class:'muted',text:'きこえた ことば：「'+r.transcript+'」'}));
+   area.append(cmVtCheckRow());
    area.append(btn('🎤 もういちど こたえる',cmVtRecord,'primary wide cm-vt-mic'),btn('とばす',()=>cmVtNext({grade:'wrong',transcript:r.transcript||'',heard:'',comment:'とばした',answer:''}),'ghost'));
   }else{
    const [mark,label,cls]=CM_VT_MARK[r.grade];
@@ -859,6 +868,7 @@ function cmVtRender(readQuestion){
    if(r.comment)area.append(el('p',{text:r.comment}));
    if(r.answer&&r.grade!=='correct')area.append(el('p',{class:'muted',text:'こたえの れい：'+r.answer}));
    area.append(el('p',{class:'muted cm-vt-raw',text:'（もじおこし：「'+(r.transcript||'')+'」'+(r.seconds!=null?'・ろくおん '+r.seconds+'びょう':'')+'）'}));
+   area.append(cmVtCheckRow());
    area.append(btn(cmVt.index+1<cmVtQuestions.length?'つぎへ →':'けっかを みる',()=>cmVtNext(r),'primary wide'),btn('🎤 こたえなおす',cmVtRecord,'ghost'));
    area.append(el('p',{class:'muted cm-vt-note',text:'ちがう ことばに きこえた ときは「こたえなおす」を おしてね。'}));
   }
@@ -870,7 +880,11 @@ async function cmVtRecord(){
  stopSpeech();cmVt.error='';cmVt.phase='starting';cmVtRender(false);
  const mime=cmVtMime();let stream;const t0=performance.now();
  const diag={ua:navigator.userAgent.slice(0,200),tts_speaking_before:!!window.speechSynthesis?.speaking,media_before:cmVtMediaPlaying()};
- try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:true}})}
+ // 原因調査用：マイクの音声処理（エコー除去・自動音量調整）が原因かを比べるため、録音ごとに「処理あり／なし」を交互にする。
+ cmVt.recCount=(cmVt.recCount||0)+1;const processing=cmVt.recCount%2===1;
+ const constraints=processing?{echoCancellation:true,noiseSuppression:false,autoGainControl:true}:{echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+ diag.mic_processing=processing;diag.constraints=constraints;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:constraints})}
  catch(e){if(!cmVt)return;cmVt.phase='ready';cmVt.error='マイクが つかえません。ブラウザの マイクの きょかを たしかめてね。';cmVtRender(false);return}
  if(!cmVt||view!=='voicetest'){stream.getTracks().forEach(t=>t.stop());return}
  const recorder=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:32000});
@@ -892,9 +906,30 @@ function cmVtFinish(){
  // 話し終わりの声が切れないよう、少しだけ録音を続けてから止める。
  cmVt.phase='judging';cmVtRender(false);setTimeout(()=>{try{r.recorder.stop()}catch(e){}},300);
 }
-function cmVtSend(blob,mime,seconds,diag=null){
+// 原因調査用：録音が終わったあとの録音ファイルから音量を計算する（録音そのものには影響しない）。
+async function cmVtLevels(blob){
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return {error:'no_audio_context'};
+  const ctx=new AC();let audio;try{audio=await ctx.decodeAudioData(await blob.arrayBuffer())}finally{try{ctx.close()}catch(e){}}
+  const d=audio.getChannelData(0),sr=audio.sampleRate,fl=Math.max(1,Math.round(sr*0.02));let peak=0,clip=0;const db=[];
+  for(let i=0;i<d.length;i+=fl){let sum=0,n=0;for(let j=i;j<Math.min(d.length,i+fl);j++){const v=d[j],a=Math.abs(v);sum+=v*v;n++;if(a>peak)peak=a;if(a>=0.98)clip++}db.push(10*Math.log10(sum/Math.max(1,n)+1e-12))}
+  if(!db.length)return {error:'empty'};
+  const sorted=[...db].sort((a,b)=>a-b),q=x=>sorted[Math.min(sorted.length-1,Math.floor(x*sorted.length))],r1=x=>Math.round(x*10)/10;
+  const floor=q(0.1),loud=q(0.95),series=[];for(let i=0;i<db.length;i+=5)series.push(Math.round(Math.max(...db.slice(i,i+5))));
+  return {duration_s:r1(audio.duration),sample_rate:sr,channels:audio.numberOfChannels,peak_dbfs:r1(20*Math.log10(peak+1e-12)),clipped_samples:clip,
+   loud_p95_dbfs:r1(loud),median_dbfs:r1(q(0.5)),floor_p10_dbfs:r1(floor),voice_minus_floor_db:r1(loud-floor),
+   above_floor15_ratio:Math.round(db.filter(x=>x>floor+15).length/db.length*100)/100,series_100ms_max_dbfs:series.slice(0,300)};
+ }catch(e){return {error:String(e?.message||e).slice(0,120)}}
+}
+async function cmVtSend(blob,mime,seconds,diag=null){
  if(!cmVt)return;
  if(blob.size<500){cmVt.phase='ready';cmVt.error='みじかすぎて きこえなかったよ。ボタンを おしてから はなしてね。';cmVtRender(false);return}
+ // 送った録音をその場で聞き直せるようにする（原因調査用）。
+ try{if(cmVt.audioUrl)URL.revokeObjectURL(cmVt.audioUrl);cmVt.audioUrl=URL.createObjectURL(blob)}catch(e){cmVt.audioUrl=null}
+ cmVt.phase='judging';cmVtRender(false);
+ const levels=await Promise.race([cmVtLevels(blob),new Promise(ok=>setTimeout(()=>ok({error:'timeout'}),2500))]);
+ if(!cmVt)return;
+ cmVt.levels=levels;if(diag)diag.levels=levels;
  const reader=new FileReader();
  reader.onload=()=>{
   if(!cmVt)return;
