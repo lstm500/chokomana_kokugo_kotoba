@@ -1270,6 +1270,64 @@ def _kotoba_answer_ui_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_ANSWER_UI_CSS + '</style>', 1)
 
 
+CM_PREVIEW_HEAD_JS = r"""<script>
+// 確認モード（みまもりの「むずかしい」から開いたとき）。この画面では端末にも記録を残さない。
+(function(){const re=/[?&]cm_preview=[0-9a-fA-F-]{36}(?:&|#|$)/;let on=false;try{on=re.test(window.parent.location.search)}catch(e){}try{on=on||re.test(document.referrer||'')}catch(e){}
+ window.CM_PREVIEW=on;if(!on)return;
+ function mem(){const m=new Map();return{get length(){return m.size},key(i){return Array.from(m.keys())[i]??null},getItem(k){k=String(k);return m.has(k)?m.get(k):null},setItem(k,v){m.set(String(k),String(v))},removeItem(k){m.delete(String(k))},clear(){m.clear()}}}
+ const ls=mem(),ss=mem();
+ try{Object.defineProperty(window,'localStorage',{value:ls,configurable:true});Object.defineProperty(window,'sessionStorage',{value:ss,configurable:true});Object.defineProperty(window,'indexedDB',{value:undefined,configurable:true})}catch(e){}
+ window.CM_PREVIEW_SAFE=window.localStorage===ls;
+})();
+</script>"""
+
+KOTOBA_PREVIEW_JS = r"""<script>
+(function(){
+ if(!window.CM_PREVIEW)return;
+ document.documentElement.classList.add('cm-preview');
+ let args=null,startedFor=null,finished=false;
+ // 記録・保存・他タブとの調整をすべて止める。
+ sendSnapshot=async function(){};persist=function(){};cmAcquireLock=function(){};cmReleaseLock=function(){};
+ cmGraduationInterrupt=function(){return false};
+ const banner=document.createElement('div');banner.className='cm-preview-banner';banner.setAttribute('role','status');
+ kotobaWriteText(banner,'[[確認|かくにん]]モード：この[[問題|もんだい]]は[[記録|きろく]]されません');
+ document.body.prepend(banner);
+ function panel(text,withRetry){cancel();view='home';html('');const p=el('section',{class:'panel cm-preview-end'});p.append(el('h2',{text}));
+  if(withRetry)p.append(btn('もう[[一度|いちど]] この[[問題|もんだい]]',()=>{startedFor=null;finished=false;go()},'primary wide'));root.append(p)}
+ home=function(){if(!window.CM_PREVIEW_SAFE)return panel('この[[画面|がめん]]では[[確認|かくにん]]モードを[[使|つか]]えません。',false);
+  if(!args)return panel('[[問題|もんだい]]を[[読|よ]]み[[込|こ]]んでいます…',false);
+  if(!args.found)return panel('この[[問題|もんだい]]は[[見|み]]つかりませんでした。',false);
+  if(finished||startedFor)return panel('[[確認|かくにん]]が[[終|お]]わりました（[[記録|きろく]]はされていません）。',true);
+  return panel('[[問題|もんだい]]を[[準備|じゅんび]]しています…',false)};
+ finish=function(){finished=true;session=null;home()};
+ function go(){
+  if(!window.CM_PREVIEW_SAFE||!args||!args.found||!initialized||!cm.ready||startedFor===args.id)return;
+  const q=bank.find(x=>x.id===args.bank_id)||bank.find(x=>CM_QUESTION_META[x.id]?.question_id===args.question_id);
+  startedFor=args.id;
+  if(!q){args={...args,found:false};return home()}
+  const level=levels[args.level]?args.level:(levels[q.level]?q.level:'beginner');
+  session={id:cmUuid(),content_version:CM_CONTENT_VERSION,mode:'learn',kind:q.kind,level,tracked:false,planned_count:1,ids:[q.id],index:0,answers:[],phase:'question',hint:false};
+  mode='learn';finished=false;cmStart();cancel();view='play';cmResumed();drawQuestion();
+ }
+ window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;
+  const p=e.data.args?.preview_question;if(!p)return;if(!args||args.id!==p.id){args=p;}
+  queueMicrotask(()=>{if(startedFor!==args.id){if(args.found)go();else if(initialized)home()}});
+ });
+})();
+</script>"""
+
+KOTOBA_PREVIEW_CSS = '.cm-preview-banner{position:sticky;top:0;z-index:50;background:#fff1c9;color:#6b4b00;border-bottom:1px solid #e2c56d;padding:6px 12px;font-size:14px;font-weight:700;text-align:center}.cm-preview #save-status,.cm-preview .cm-difficult-bar,.cm-preview [data-cm-review]{display:none!important}.cm-preview-end{text-align:center}'
+
+def _kotoba_preview_frontend(frontend):
+    """みまもりの「むずかしい」一覧から開いた1問を、記録せずに解ける確認モード。"""
+    head = '<!doctype html><html lang="ja">'
+    assert frontend.startswith(head)
+    frontend = head + CM_PREVIEW_HEAD_JS + frontend[len(head):]
+    end = frontend.rindex('</html>')
+    frontend = frontend[:end] + KOTOBA_PREVIEW_JS + frontend[end:]
+    assert '</style>' in frontend
+    return frontend.replace('</style>', KOTOBA_PREVIEW_CSS + '</style>', 1)
+
 def _kotoba_voice_test_frontend(frontend):
     """ホームに「テスト」を追加する（声でそのまま答え、AIが○△×で判定）。"""
     patches = [
@@ -1315,6 +1373,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_answer_ui_frontend(frontend)
     frontend = _kotoba_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
+    frontend = _kotoba_preview_frontend(frontend)
     clips, audio, audio_digest = _kotoba_recorded_audio()
     if clips:
         clip_ids = {text: row[0] for text, row in clips.items()}
@@ -2150,6 +2209,31 @@ def hub_url():
 
 # Optional unit launch: only a consumed, non-expired ticket belonging to the verified
 # learner can supply an assignment. A raw profile/menu query parameter is never trusted.
+CM_PREVIEW_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+def cm_preview_request(client, source):
+    """みまもりの「むずかしい」一覧から ?cm_preview=<その記録のID> で開かれたときの問題。
+    確認モードでは学習者の確認・履歴の読み込み・記録をいっさい行わない。"""
+    raw = str(st.query_params.get('cm_preview') or '').strip().lower()
+    if not CM_PREVIEW_ID_RE.fullmatch(raw):
+        return None
+    cached = st.session_state.get('cm_preview_row')
+    if isinstance(cached, dict) and cached.get('id') == raw:
+        return cached
+    row = {'id': raw, 'found': False}
+    if client is None:
+        return row
+    try:
+        data = (client.table('cm_watch_difficulties')
+                .select('question_id,menu_id,snapshot,category_label')
+                .eq('id', raw).eq('source_app', source).limit(1).execute().data)
+    except Exception:
+        return row
+    if data:
+        row.update(data[0], found=True)
+    st.session_state['cm_preview_row'] = row
+    return row
+
 def cm_capture_plan_ticket(state):
     ticket = st.query_params.get('cm_launch')
     if isinstance(ticket,str) and 20 <= len(ticket) <= 256:
@@ -2316,7 +2400,11 @@ def main():
     client=db_client(url,key) if configured else None
     if st.query_params.get('cm_launch'):st.session_state['cm_launch_pending']=str(st.query_params['cm_launch'])
     ticket=st.session_state.get('cm_launch_pending');fingerprint=hashlib.sha256(ticket.encode()).hexdigest()[:16] if ticket else None
-    cm_capture_plan_ticket(st.session_state)
+    preview=cm_preview_request(client,'kotoba')
+    if preview:
+        st.session_state.pop('cm_launch_pending',None);ticket=None;fingerprint=None
+    else:
+        cm_capture_plan_ticket(st.session_state)
     audio_nonce=st.query_params.get('cm_kotoba_audio_db','')
     if ticket and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',audio_nonce):
         st.session_state['cm_kotoba_audio_nonce']=audio_nonce
@@ -2324,7 +2412,7 @@ def main():
     args={'hub_url':hub_url(),'bootstrap':not bool(context),'launch_fingerprint':fingerprint,'auth_config':{'url':PUBLIC_URL,'key':public_key}}
     if context:
         args.update(context)
-        if context.get('linked') and client:
+        if context.get('linked') and client and not preview:
             try:
                 args['learner_age'] = cm_hub_learner_age(context['profile_id'], client)
             except Exception:
@@ -2347,6 +2435,11 @@ def main():
         if export_id and context['linked']:
             try:st.download_button('この学習（がくしゅう）の共通（きょうつう）ログを保存（ほぞん）',json.dumps(export_session_events(client,st.session_state['cm_device'],export_id),ensure_ascii=False,indent=2),file_name='kotoba_learning_events.json',mime='application/json')
             except Exception:st.info('指定（してい）した学習（がくしゅう）のログを取得（しゅとく）できません。')
+    if preview:
+        q=((preview.get('snapshot') or {}).get('question') or {}) if isinstance(preview.get('snapshot'),dict) else {}
+        level=str(preview.get('menu_id') or '').split('.')[-1]
+        args['preview_question']={'id':preview['id'],'found':bool(preview.get('found')),'bank_id':str(q.get('id') or str(preview.get('question_id') or '').split(':')[0]),
+                                  'question_id':str(preview.get('question_id') or ''),'level':level}
     ai_key=secret('OPENAI_API_KEY')
     args['voice_ai_enabled']=bool(context and ai_key)
     args['voice_ai_result']=st.session_state.get('voice_ai_result')
@@ -2368,6 +2461,19 @@ def main():
         st.session_state['cm_frontend_digest']=digest
     event=board(**args,ack=st.session_state.get('ack'),key='chocomana_board_'+digest,default=None)
     if not isinstance(event,dict):return
+    if preview and event.get('action')=='hello':
+        # 確認モード：学習者の確認も履歴の読み込みもせず、空の状態で1問だけ表示する。
+        hello_id=event.get('hello_id')
+        if not hello_id or hello_id==st.session_state.get('cm_processed_hello'):return
+        st.session_state['cm_processed_hello']=hello_id
+        snap=preview.get('snapshot') if isinstance(preview.get('snapshot'),dict) else {}
+        age=snap.get('display_age') if isinstance(snap.get('display_age'),int) and 3<=snap.get('display_age')<=12 else 6
+        initial={'config':{'count':12,'age':age,'voice':True,'auto':False},'records':[],'session':None}
+        st.session_state['cm_context']={'identity_ready':True,'hello_id':hello_id,'linked':False,'profile_id':'preview:'+preview['id'][:8],'revision':None,'initial':initial,'need_anonymous':False,'integration_message':'確認モード（記録されません）'}
+        st.session_state['cm_device']=event.get('device');st.session_state['cm_writer']=event.get('writer');st.session_state['cloud_state']=initial;st.session_state['revision']=None;st.session_state['processed_seq']=0;st.session_state['ack']=None
+        st.rerun()
+    if preview and event.get('action') not in ('infer_spoken_choice','none_followup_transcribe','none_followup_display','none_followup_check','none_followup_judge'):
+        return  # 確認モードでは保存・記録の依頼をすべて受け付けない
     if event.get('action')=='infer_spoken_choice':
         request_id=event.get('request_id')
         previous=st.session_state.get('voice_ai_result') or {}
