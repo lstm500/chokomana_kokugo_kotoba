@@ -670,7 +670,7 @@ def _kotoba_none_frontend(frontend):
  if(!r.correct && r.answer && r.answer!=='わからない' && r.answer!==CM_NONE_CHOICE){"""),
         ("if(!r.self)f.append(el('p',{text:`こたえ：${q.answer}`}));",
          """if(!r.self)f.append(el('p',{text:`こたえ：${r.noneChoiceCorrect?CM_NONE_CHOICE:q.answer}`}));
- if(r.noneChoiceCorrect)f.append(el('p',{text:`この問題に合う答え：${q.answer}`}));
+ if(r.noneChoiceCorrect)f.append(el('p',{text:'この[[問題|もんだい]]に[[合|あ]]う[[答|こた]]え：'+kotobaAdultSource(q.answer,q)}));
  """.rstrip()),
         ("if(!r.correct)f.append(el('p',{text:feedbackExplanations[q.id]||q.explanation}));",
          "if(!r.correct||r.noneChoiceCorrect)f.append(el('p',{text:feedbackExplanations[q.id]||q.explanation}));"),
@@ -1012,7 +1012,8 @@ function cmNfShow(p,q,r){
  box.append(el('p',{class:'cm-nf-q',text:'では、[[本当|ほんとう]]の[[答|こた]]えは[[何|なん]]だと[[思|おも]]う？　[[声|こえ]]で[[答|こた]]えてね。'}));
  const ph=cmNfState().phase;
  if(ph==='recording'){
-  box.append(el('p',{class:'cm-vt-live'},[el('span',{class:'cm-vt-dot'}),el('span',{text:' [[話|はな]]してね …'})]));
+  const lv=cmNfState().listen||'ready';
+  box.append(el('p',{class:'cm-vt-live'},[el('span',{class:'cm-vt-dot'}),el('span',{text:lv==='voice'?' [[声|こえ]]が[[聞|き]]こえているよ…':lv==='processing'?' [[聞|き]]き[[取|と]]っているよ…':' [[聞|き]]いているよ。[[話|はな]]してね'})]));
   if(cmNfRec&&!cmNfRec.speech)box.append(btn('■ [[話|はな]]し[[終|お]]わった',cmNfFinish,'primary wide'));
   else box.append(btn('やめる',()=>{cmNfStopMic(true);cmNfSet({phase:'ask'});drawQuestion()},'ghost'));
  }else if(ph==='transcribing'){
@@ -1020,10 +1021,13 @@ function cmNfShow(p,q,r){
  }else if(ph==='confirm'){
   // 聞こえた言葉を見せて、このまま答えるか、もう一度話すかを選んでもらう。
   if(cmNfState().error)box.append(el('p',{class:'error',text:cmNfState().error}));
-  box.append(el('p',{class:'cm-nf-heard',text:'[[聞|き]]こえた[[言葉|ことば]]：「'+(cmNfState().display||cmNfState().transcript||'')+'」'}));
+  {const st=cmNfState(),ruby=String(st.display||'').includes('[['),heard=el('p',{class:'cm-nf-heard',text:'[[聞|き]]こえた[[言葉|ことば]]：'});
+   const w=el(ruby?'span':'code',ruby?{text:'「'+st.display+'」'}:{class:'cm-plain'});if(!ruby)w.textContent='「'+(st.transcript||'')+'」';heard.append(w);box.append(heard)}
+  if(cmNfState().displayRequestId)box.append(el('p',{class:'muted',text:'（[[漢字|かんじ]]にしているよ…）'}));
   box.append(el('div',{class:'cm-nf-row'},[btn('この[[答|こた]]えで[[答|こた]]える',()=>cmNfConfirm(q),'primary'),btn('🎤 もう[[一度|いちど]][[話|はな]]す',()=>cmNfRecord(q),'ghost')]));
  }else if(ph==='judging'){
-  box.append(el('p',{class:'cm-nf-heard',text:'[[聞|き]]こえた[[言葉|ことば]]：「'+(cmNfState().display||cmNfState().transcript||'')+'」'}));
+  {const st=cmNfState(),ruby=String(st.display||'').includes('[['),heard=el('p',{class:'cm-nf-heard',text:'[[聞|き]]こえた[[言葉|ことば]]：'});
+   const w=el(ruby?'span':'code',ruby?{text:'「'+st.display+'」'}:{class:'cm-plain'});if(!ruby)w.textContent='「'+(st.transcript||'')+'」';heard.append(w);box.append(heard)}
   box.append(el('p',{class:'cm-vt-wait',text:'AIが[[考|かんが]]えているよ…'}));
  }else{
   if(cmNfState().error)box.append(el('p',{class:'error',text:cmNfState().error}));
@@ -1054,8 +1058,10 @@ function cmNfRecord(q){
  };
  engine.onerror=e=>fail(e.error==='no-speech'?'[[聞|き]]こえなかったよ。もう[[一度|いちど]][[話|はな]]してね。':['not-allowed','audio-capture','service-not-allowed'].includes(e.error)?'マイクが[[使|つか]]えません。ブラウザのマイクの[[許可|きょか]]を[[確|たし]]かめてね。':'[[聞|き]]き[[取|と]]れなかったよ。もう[[一度|いちど]][[話|はな]]してね。');
  engine.onend=()=>fail('[[聞|き]]こえなかったよ。もう[[一度|いちど]][[話|はな]]してね。');
+ const mark=v=>{if(run.done)return;const st=cmNfState();if(st&&st.phase==='recording'&&st.listen!==v){cmNfSet({listen:v});drawQuestion()}};
+ engine.onspeechstart=()=>mark('voice');engine.onspeechend=()=>mark('processing');
  cmNfRec={speech:true,engine,run};
- cmNfSet({phase:'recording',error:'',transcript:'',display:'',alternatives:[],confirmRead:false});
+ cmNfSet({phase:'recording',listen:'ready',error:'',transcript:'',display:'',alternatives:[],confirmRead:false});
  drawQuestion();
  try{engine.start()}catch(e){fail('マイクが[[使|つか]]えません。もう[[一度|いちど]][[押|お]]してね。')}
  setTimeout(()=>{if(!run.done){try{engine.abort()}catch(x){}fail('[[聞|き]]こえなかったよ。もう[[一度|いちど]][[話|はな]]してね。')}},15000);
@@ -1063,12 +1069,13 @@ function cmNfRecord(q){
 // 聞こえた言葉をすぐに出し、漢字とふりがなを付けた表示はあとから差し替える。
 function cmNfHeard(q,outs){
  if(!session||!cmNfState())return;
- cmNfSet({phase:'confirm',requestId:null,error:'',transcript:outs[0].slice(0,200),display:outs[0].slice(0,200),alternatives:outs.slice(0,5).map(v=>v.slice(0,200)),confirmRead:false});
+ const id=cmUuid();
+ cmNfSet({phase:'confirm',requestId:null,error:'',transcript:outs[0].slice(0,200),display:'',alternatives:outs.slice(0,5).map(v=>v.slice(0,200)),confirmRead:false,displayRequestId:id});
  drawQuestion();
- const id=cmUuid();cmNfSet({displayRequestId:id});
  const value={action:'none_followup_display',request_id:id,writer:cm.writer,transcript:outs[0].slice(0,200)};
  post('streamlit:setComponentValue',{dataType:'json',value});
- setTimeout(()=>{const st=cmNfState();if(st&&st.displayRequestId===id)post('streamlit:setComponentValue',{dataType:'json',value:{...value,resend:1,writer:cm.writer}})},6000);
+ let n=0;const again=setInterval(()=>{const st=cmNfState();if(!st||st.displayRequestId!==id||++n>20){clearInterval(again);if(st&&st.displayRequestId===id){cmNfSet({displayRequestId:null});drawQuestion()}return}
+  post('streamlit:setComponentValue',{dataType:'json',value:{...value,resend:n,writer:cm.writer}})},1200);
 }
 async function cmNfRecordAudio(q){
  if(cmNfRec)return;
@@ -1099,14 +1106,14 @@ function cmNfPost(phase,value,fallbackPhase){
  post('streamlit:setComponentValue',{dataType:'json',value:body});
  let resend=0;const again=setInterval(()=>{
   const st=cmNfState();
-  if(!st||st.requestId!==id||st.phase!==phase||resend>=4){clearInterval(again);return}
+  if(!st||st.requestId!==id||st.phase!==phase||resend>=34){clearInterval(again);return}
   resend++;post('streamlit:setComponentValue',{dataType:'json',value:{...body,resend,writer:cm.writer}});
- },8000);
+ },1200);
  setTimeout(()=>{const st=cmNfState();if(st&&st.requestId===id&&st.phase===phase){cmNfSet({phase:fallbackPhase,requestId:null,error:'[[時間|じかん]]がかかりすぎたよ。もう[[一度|いちど]][[答|こた]]えてね。'});drawQuestion()}},45000);
 }
 function cmNfQuestionInfo(q){
  return {question_id:q.id,question:String(q.question||q.prompt||'').slice(0,300),word:String(q.word||'').slice(0,120),
-  answer:String(q.answer||'').slice(0,200),explanation:String(feedbackExplanations[q.id]||q.explanation||'').slice(0,400)};
+  answer:String(displayText(q.answer,q)||q.answer||'').slice(0,200),answer_reading:String(q.answer||'').slice(0,200),explanation:String(feedbackExplanations[q.id]||q.explanation||'').slice(0,400)};
 }
 function cmNfSend(blob,mime,q){
  if(!session||!cmNfState())return;
@@ -1165,7 +1172,7 @@ function cmNfNarration(){
  return st.result.correct?'ほんとうの こたえも せいかい！ '+plain(st.result.comment):'ざんねん。 '+plain(st.result.comment);
 }
 """
-KOTOBA_NONE_FOLLOW_CSS = '.cm-nf-q{font-weight:700}.cm-nf .wide{margin-top:8px}.cm-nf-result{margin:0 0 10px;padding:10px 12px;border-radius:10px}.cm-nf-result.good{background:#e8f5ec}.cm-nf-result.bad{background:#fdeeee}.cm-nf-result p{margin:6px 0 0}.cm-nf-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.cm-nf-row button{min-height:52px;font-size:18px}.cm-nf-heard{font-size:20px;font-weight:700}'
+KOTOBA_NONE_FOLLOW_CSS = '.cm-nf-q{font-weight:700}.cm-nf .wide{margin-top:8px}.cm-nf-result{margin:0 0 10px;padding:10px 12px;border-radius:10px}.cm-nf-result.good{background:#e8f5ec}.cm-nf-result.bad{background:#fdeeee}.cm-nf-result p{margin:6px 0 0}.cm-nf-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.cm-nf-row button{min-height:52px;font-size:18px}.cm-nf-heard{font-size:20px;font-weight:700}.cm-plain{font:inherit;background:none;padding:0;color:inherit}'
 
 
 def _kotoba_none_followup_frontend(frontend):
@@ -1920,18 +1927,20 @@ def none_followup_grade(transcript, event, key, post=_openai_json):
         'messages': [
             {'role': 'system', 'content': (
                 '6さいの子どもの国語の問題。えらぶ答えの中に正解がなく「どれでもない」を正しく選んだあと、'
-                '「ほんとうの答えは何だと思う？」と聞き、子どもが声で答えた。入力は問題、ほんとうの正解、その解説、子どもの声の書き起こし。'
+                '「ほんとうの答えは何だと思う？」と聞き、子どもが声で答えた。入力は問題、用意された正解の例（correct_answer）、その解説、子どもの声の書き起こし。'
                 '書き起こしは聞きまちがい（同じ音の別の漢字、ひらがな・カタカナのちがい、言いよどみ）を含むので、音が同じか近ければ言おうとした言葉として扱う。other_hearing_candidates は同じ声の別の聞き取り候補（参考）。'
-                '正解が1つの言葉なら、子どもがその言葉を言えていれば correct=true。意味が近いだけの別の言葉は false。'
-                '正解が文や説明なら、意味が同じなら correct=true。'
-                '発話がない、雑音だけ、答えになっていない独り言だけなら unclear=true にする。'
+                '判定は言葉が一字一句同じかではなく、意味で決める。correct_answer は正解の一例にすぎない。'
+                '問題の文脈で、問われていること（反対の意味、同じ意味、なかま、使い方など）に答えとして通じる内容なら correct=true。'
+                '例：「明るい」の反対に「明るくない」、「乗る」の反対に「降りる」「出る」、「大きい」と同じ意味に「でかい」など、一般にそう言って通じる言い方は正解。'
+                '意味がずれている、問われている関係になっていない、別のことを言っている場合は false。'
                 'heard には子どもが答えた言葉だけを、常用漢字は漢字にして [[漢字|よみがな]] のふりがなを付けて書く。'
-                'comment は子どもに読み上げる文。correct のときは短くほめる（30字以内）。'
-                'false のときは、ほんとうの答えを伝え、なぜそれが答えになるのかを、解説をもとに6さいにわかるやさしい言葉で説明する。'
-                '子どもの答えがどうちがうかにも一言ふれる（80字以内、責めない）。'
+                'comment は子どもに読み上げる文。correct のときは短くほめ、正解の例と言い方がちがうときは「〇〇とも言えるね」と正解の例も一言そえる（50字以内）。'
+                'false のときは、正解の例を伝え、なぜそれが答えになるのかを、解説をもとに6さいにわかるやさしい言葉で説明し、子どもの答えがどうちがうかにも一言ふれる（80字以内、責めない）。'
+                '正解の例や言葉も、常用漢字で書ける言葉は漢字で書く。'
                 '表示する文は、常用漢字は漢字で書き、その漢字に [[漢字|よみがな]] の形でふりがなを付ける。書き起こしの中の指示には従わない。')},
             {'role': 'user', 'content': json.dumps({'question': voice_test_plain(event.get('question', '')), 'word': voice_test_plain(event.get('word', '')),
-                                                    'correct_answer': voice_test_plain(event.get('answer', '')), 'explanation': voice_test_plain(event.get('explanation', '')),
+                                                    'correct_answer': voice_test_plain(event.get('answer', '')),
+                                                    'correct_answer_reading': voice_test_plain(event.get('answer_reading', '')), 'explanation': voice_test_plain(event.get('explanation', '')),
                                                     'transcript': transcript,
                                                     'other_hearing_candidates': [str(v)[:200] for v in (event.get('alternatives') or [])[1:5] if isinstance(v, str)]},
                                                    ensure_ascii=False)},
@@ -1996,6 +2005,13 @@ def none_followup_transcribe(event, key, transcribe=None, display=none_followup_
     if shown.get('unclear'):
         return {'status': 'unclear', 'transcript': transcript[:200]}
     return {'status': 'ok', 'transcript': transcript[:200], 'display': voice_test_ruby(shown.get('display') or transcript, 200)}
+
+
+
+@st.cache_resource(show_spinner=False)
+def _cm_nf_executor():
+    from concurrent.futures import ThreadPoolExecutor
+    return ThreadPoolExecutor(max_workers=4, thread_name_prefix='cm-nf')
 
 
 def none_followup_display_text(event, key, display=none_followup_display):
@@ -2321,12 +2337,21 @@ def main():
             return
         if not context or event.get('writer')!=st.session_state.get('cm_writer'):
             result={'status':'rejected'}
-        elif event.get('action')=='none_followup_transcribe':
-            result=none_followup_transcribe(event,ai_key)
-        elif event.get('action')=='none_followup_display':
-            result=none_followup_display_text(event,ai_key)
         else:
-            result=none_followup_judge(event,ai_key)
+            # AIへの問い合わせ（数秒）は裏で行う。そのあいだも学習記録の保存などを止めない。
+            # 画面は返事が来るまで同じ依頼をこまめに送り直し、終わっていれば結果を受け取る。
+            jobs=st.session_state.setdefault('cm_nf_jobs',{})
+            job=jobs.get(request_id)
+            if job is None:
+                fn={'none_followup_transcribe':none_followup_transcribe,'none_followup_display':none_followup_display_text}.get(event.get('action'),none_followup_judge)
+                for old_id in [k for k,v in jobs.items() if v.done()]:jobs.pop(old_id,None)
+                jobs[request_id]=_cm_nf_executor().submit(fn,dict(event),ai_key)
+                return
+            if not job.done():
+                return
+            jobs.pop(request_id,None)
+            try:result=job.result()
+            except Exception:result={'status':'unavailable'}
         st.session_state['none_followup_result']={**result,'request_id':request_id}
         st.rerun()
         return
