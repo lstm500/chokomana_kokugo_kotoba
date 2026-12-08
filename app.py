@@ -717,6 +717,17 @@ def _kotoba_default_level_frontend(frontend):
         frontend = frontend.replace(old, new, 1)
     return frontend
 
+
+# マイクの音声処理（エコー除去・雑音除去・自動音量調整）は使わない。Androidでは処理を入れると通話用のマイクに
+# 切り替わり、声が極端に小さく録音される（2026-12-08 ことばのテストで確認：処理あり最大-39dB／なし-6.5dB）。
+MIC_RAW_OLD = "getUserMedia({audio:true});const mime="
+MIC_RAW_NEW = "getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});const mime="
+
+
+def _mic_raw_frontend(frontend):
+    assert frontend.count(MIC_RAW_OLD) == 1, 'mic recorder hook'
+    return frontend.replace(MIC_RAW_OLD, MIC_RAW_NEW, 1)
+
 def _kotoba_interval_merge_frontend(frontend):
     """学習時間の記録（time_interval_closed）は1問ごとにまとめる。
     1問につき「回答時間（問題表示→回答）」1件と「回答後（正誤・解説）」1件。
@@ -1018,6 +1029,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_default_level_frontend(frontend)
     frontend = _kotoba_voice_test_frontend(frontend)
     frontend = _kotoba_interval_merge_frontend(frontend)
+    frontend = _mic_raw_frontend(frontend)
     clips, audio, audio_digest = _kotoba_recorded_audio()
     if clips:
         clip_ids = {text: row[0] for text, row in clips.items()}
