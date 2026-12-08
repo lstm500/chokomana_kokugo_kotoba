@@ -1018,6 +1018,7 @@ function cmNfShow(p,q,r){
   box.append(btn('🎤 こたえる',()=>cmNfRecord(q),'primary wide'),btn('わからない',()=>cmNfDone({skipped:true}),'ghost'));
  }
  p.append(box);
+ requestAnimationFrame(()=>{try{box.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}});
  if(ph==='ask'&&!cmNfState().asked){cmNfSet({asked:true});speak(['せいかい！ どれでもない だね。','では、ほんとうの こたえは なんだと おもう？ こえで こたえてね。'],{immediate:true})}
 }
 async function cmNfRecord(q){
@@ -1119,6 +1120,45 @@ def _kotoba_none_followup_frontend(frontend):
     return frontend
 
 
+KOTOBA_ANSWER_UI_CSS = (
+    ".cm-answer-row{display:grid;grid-template-columns:1fr auto;gap:8px}"
+    ".cm-voice-answer .cm-answer-row button{justify-self:stretch;min-height:48px;font-size:18px}"
+    ".cm-voice-answer>button.primary{justify-self:stretch;min-height:52px;font-size:19px}"
+    ".cm-inline-next{margin-top:10px!important;background:transparent!important;padding:0!important}"
+)
+
+
+def _kotoba_answer_ui_frontend(frontend):
+    """スマホでスクロールせずに答えて次へ進めるようにする。
+    ・「マイクで答える」の右に「文字」ボタン。文字入力欄は「文字」を押したときだけ出す。
+    ・「この答えで こたえる」はマイクのボタンのすぐ下に出し、出たら画面内に入るようにする。
+    ・正誤と解説・「つぎへ」は問題のすぐ下に出し、解説の位置まで画面を動かす。"""
+    patches = (
+        ("card.append(listen,label,input,message,result,confirm);\n return card;",
+         "kotobaWriteText(label,'こたえを 文字で 入れてね');\n"
+         " const typeBtn=cmAnswerButton('⌨ 文字',()=>{\n"
+         "  const open=input.hidden;label.hidden=!open;input.hidden=!open;typeBtn.setAttribute('aria-pressed',String(open));\n"
+         "  if(open){if(cmAnswerRecognition)cmStopAnswerRecognition();input.disabled=false;setTimeout(()=>{try{input.focus();input.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}},50)}\n"
+         " },'ghost');\n"
+         " typeBtn.setAttribute('aria-pressed','false');\n"
+         " // 音声認識が使えないブラウザでは、最初から文字入力を出す。\n"
+         " if(Recognition){label.hidden=true;input.hidden=true}else{typeBtn.hidden=true}\n"
+         " card.append(el('div',{class:'cm-answer-row'},[listen,typeBtn]),message,result,confirm,label,input);\n"
+         " // 回答候補が出たら「この答えで こたえる」が画面に入るようにする（スクロールの手間を減らす）。\n"
+         " try{new MutationObserver(()=>{if(!confirm.hidden)requestAnimationFrame(()=>{try{confirm.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}})}).observe(confirm,{attributes:true,attributeFilter:['hidden']})}catch(e){}\n"
+         " return card;"),
+        ("p.append(f);let next=btn(session.index+1===session.ids.length?'けっかを みる':'つぎへ',nextQuestion,'primary wide');root.append(el('div',{class:'actions next-actions'},[next]));",
+         "p.append(f);let next=btn(session.index+1===session.ids.length?'けっかを みる':'つぎへ',nextQuestion,'primary wide');"
+         "p.append(el('div',{class:'actions next-actions cm-inline-next'},[next]));"
+         "requestAnimationFrame(()=>{try{f.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}});"),
+    )
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    assert '</style>' in frontend
+    return frontend.replace('</style>', KOTOBA_ANSWER_UI_CSS + '</style>', 1)
+
+
 def _kotoba_voice_test_frontend(frontend):
     """ホームに「テスト」を追加する（声でそのまま答え、AIが○△×で判定）。"""
     patches = [
@@ -1161,6 +1201,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_default_level_frontend(frontend)
     frontend = _kotoba_voice_test_frontend(frontend)
     frontend = _kotoba_none_followup_frontend(frontend)
+    frontend = _kotoba_answer_ui_frontend(frontend)
     frontend = _kotoba_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
     clips, audio, audio_digest = _kotoba_recorded_audio()
