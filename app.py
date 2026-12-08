@@ -880,10 +880,10 @@ async function cmVtRecord(){
  stopSpeech();cmVt.error='';cmVt.phase='starting';cmVtRender(false);
  const mime=cmVtMime();let stream;const t0=performance.now();
  const diag={ua:navigator.userAgent.slice(0,200),tts_speaking_before:!!window.speechSynthesis?.speaking,media_before:cmVtMediaPlaying()};
- // 原因調査用：マイクの音声処理（エコー除去・自動音量調整）が原因かを比べるため、録音ごとに「処理あり／なし」を交互にする。
- cmVt.recCount=(cmVt.recCount||0)+1;const processing=cmVt.recCount%2===1;
- const constraints=processing?{echoCancellation:true,noiseSuppression:false,autoGainControl:true}:{echoCancellation:false,noiseSuppression:false,autoGainControl:false};
- diag.mic_processing=processing;diag.constraints=constraints;
+ // マイクの音声処理（エコー除去・自動音量調整）は使わない。Androidでは処理を入れると通話用のマイクに切り替わり、
+ // 声が約1/30の大きさでしか録音されず、文字起こしがほとんど外れていた（2026-12-08 の比較で確認）。
+ const constraints={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+ diag.mic_processing=false;diag.constraints=constraints;
  try{stream=await navigator.mediaDevices.getUserMedia({audio:constraints})}
  catch(e){if(!cmVt)return;cmVt.phase='ready';cmVt.error='マイクが つかえません。ブラウザの マイクの きょかを たしかめてね。';cmVtRender(false);return}
  if(!cmVt||view!=='voicetest'){stream.getTracks().forEach(t=>t.stop());return}
