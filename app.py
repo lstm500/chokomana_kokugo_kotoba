@@ -935,8 +935,15 @@ async function cmVtSend(blob,mime,seconds,diag=null){
   if(!cmVt)return;
   const data=String(reader.result||'');const audio=data.slice(data.indexOf(',')+1);
   cmVt.requestId=cmUuid();cmVt.phase='judging';cmVtRender(false);
-  post('streamlit:setComponentValue',{dataType:'json',value:{action:'voice_test_judge',request_id:cmVt.requestId,writer:cm.writer,question_id:cmVtQuestion().id,audio,mime,seconds,diag:diag?{...diag,blob_bytes:blob.size}:null}});
+  const value={action:'voice_test_judge',request_id:cmVt.requestId,writer:cm.writer,question_id:cmVtQuestion().id,audio,mime,seconds,diag:diag?{...diag,blob_bytes:blob.size}:null};
+  post('streamlit:setComponentValue',{dataType:'json',value});
   const id=cmVt.requestId;
+  // 送信のすぐあとに学習記録の保存など別の送信が重なると、判定の依頼が上書きされて届かないことがある。
+  // 返事が来るまで同じ依頼（同じ番号）を送り直す。サーバー側は同じ番号を二重に判定しない。
+  let resend=0;const again=setInterval(()=>{
+   if(!cmVt||cmVt.requestId!==id||cmVt.phase!=='judging'||resend>=4){clearInterval(again);return}
+   resend++;post('streamlit:setComponentValue',{dataType:'json',value:{...value,resend,writer:cm.writer}});
+  },8000);
   setTimeout(()=>{if(cmVt&&cmVt.requestId===id&&cmVt.phase==='judging'){cmVt.phase='ready';cmVt.error='じかんが かかりすぎたよ。もういちど こたえてね。';cmVtRender(false)}},45000);
  };
  reader.readAsDataURL(blob);
@@ -946,7 +953,7 @@ function cmVtReceive(res){
  cmVt.requestId=null;
  if(res.status!=='ok'){
   cmVt.phase='ready';
-  cmVt.error=res.status==='too_short'?'みじかすぎて きこえなかったよ。もういちど はなしてね。':'AIに つながらなかったよ。もういちど こたえてね。';
+  cmVt.error=res.status==='too_short'?'みじかすぎて きこえなかったよ。もういちど はなしてね。':res.status==='rejected'?'うけつけられなかったよ（'+(res.reason||'')+'）。もういちど こたえてね。':'AIに つながらなかったよ。もういちど こたえてね。';
   cmVtRender(false);return;
  }
  cmVt.last=res;cmVt.phase='result';cmVtRender(false);
@@ -1648,6 +1655,21 @@ def voice_diag_record(url, service_key, ai_key, row, audio, ext):
     threading.Thread(target=run, daemon=True).start()
 
 
+def voice_diag_note(url, service_key, row):
+    """録音なしで、受け付けの記録だけ残す（受け付けられなかった理由など）。"""
+    import threading
+    if not (url and service_key):
+        return
+
+    def run():
+        try:
+            create_client(url, service_key, options=_supabase_options()).table('kotoba_voice_diag').insert(row).execute()
+        except Exception:
+            pass
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def voice_diag_start(event, result, profile, url, service_key, ai_key):
     if not (url and service_key and ai_key):
         return
@@ -1666,7 +1688,7 @@ def voice_diag_start(event, result, profile, url, service_key, ai_key):
         'request_id': str(event.get('request_id') or uuid.uuid4())[:40], 'mime': str(event.get('mime') or '')[:60],
         'audio_bytes': len(audio), 'record_seconds': round(float(seconds), 2) if isinstance(seconds, (int, float)) and 0 <= seconds <= 120 else None,
         'client': _voice_diag_clean(event.get('diag') if isinstance(event.get('diag'), dict) else {}),
-        'main': _voice_diag_clean({k: result.get(k) for k in ('status', 'stage', 'transcript', 'grade', 'heard', 'said', 'valid_count', 'elapsed_ms')}
+        'main': _voice_diag_clean({k: result.get(k) for k in ('status', 'stage', 'transcript', 'grade', 'heard', 'said', 'valid_count', 'elapsed_ms', 'resend')}
                                   | {'model': 'gpt-4o-transcribe', 'prompt': True}),
     }
     voice_diag_record(url, service_key, ai_key, row, audio, VOICE_TEST_MIME[mime])
@@ -1912,12 +1934,20 @@ def main():
     if event.get('action')=='voice_test_judge':
         request_id=event.get('request_id')
         previous=st.session_state.get('voice_test_result') or {}
-        if (not context or event.get('writer')!=st.session_state.get('cm_writer')
-                or not isinstance(request_id,str)
-                or not re.fullmatch(r'[a-f0-9-]{36}',request_id)
-                or request_id==previous.get('request_id')):
+        if not isinstance(request_id,str) or not re.fullmatch(r'[a-f0-9-]{36}',request_id) or request_id==previous.get('request_id'):
+            return
+        # 受け付けられない理由は黙って捨てずに画面へ返し、原因調査の記録にも残す。
+        reason='not_logged_in' if not context else 'writer_mismatch' if event.get('writer')!=st.session_state.get('cm_writer') else None
+        if reason:
+            try:voice_diag_note(url,key,{'profile_id':(context or {}).get('profile_id'),'question_id':str(event.get('question_id') or '')[:80],'request_id':request_id,
+                                         'client':{'resend':event.get('resend'),'diag':_voice_diag_clean(event.get('diag') if isinstance(event.get('diag'),dict) else {},4000)},
+                                         'main':{'status':'rejected','reason':reason}})
+            except Exception:pass
+            st.session_state['voice_test_result']={'status':'rejected','reason':reason,'request_id':request_id}
+            st.rerun()
             return
         result=voice_test_judge(event,ai_key)
+        result={**result,'resend':event.get('resend') or 0}
         try:voice_diag_start(event,result,context.get('profile_id'),url,key,ai_key)
         except Exception:pass
         st.session_state['voice_test_result']={**result,'request_id':request_id}
