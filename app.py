@@ -2231,7 +2231,16 @@ def main():
     args['graduation_result']=st.session_state.get('cm_graduation_result') if context and (st.session_state.get('cm_graduation_result') or {}).get('profile_id')==context.get('profile_id') else None
     args['server_diagnostics']=st.session_state.get('cm_boot_diagnostics',[])
     args['server_diagnostics']=args['server_diagnostics']+[{'id':'render-'+str(_BOOT_STARTED),'stage':'python_to_component','duration_ms':round((_boot_time.perf_counter()-_BOOT_STARTED)*1000,2),'ok':True}]
-    board, digest = component(_packed_html(PACKED_HTML_STAMP), APP_SOURCE_DIGEST, PACKED_HTML_STAMP)
+    # 開いている画面は、開いたときの版のまま使い続ける。アプリが更新されて画面の版が変わっても、
+    # プレイ中に画面を作り直したり読み込み直したりしない（約50MBの読み込み直しで長く灰色の画面になるのを防ぐ）。
+    # 新しい版は、次にページを開いたときから使われる。
+    pinned=str(st.session_state.get('cm_frontend_digest') or '')
+    pinned_folder=Path(tempfile.gettempdir())/('chocomana_component_'+pinned)
+    if re.fullmatch(r'[0-9a-f]{16}',pinned) and (pinned_folder/'index.html').exists():
+        board=components.declare_component('chocomana_kotoba_'+pinned,path=str(pinned_folder));digest=pinned
+    else:
+        board, digest = component(_packed_html(PACKED_HTML_STAMP), APP_SOURCE_DIGEST, PACKED_HTML_STAMP)
+        st.session_state['cm_frontend_digest']=digest
     event=board(**args,ack=st.session_state.get('ack'),key='chocomana_board_'+digest,default=None)
     if not isinstance(event,dict):return
     if event.get('action')=='infer_spoken_choice':
