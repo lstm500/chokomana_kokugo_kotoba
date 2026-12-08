@@ -793,6 +793,17 @@ function cmVtMime(){
  for(const m of ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus','audio/ogg'])if(MediaRecorder.isTypeSupported?.(m))return m;
  return '';
 }
+// 原因調査用：録音の環境（マイク設定・鳴っていた音・タイミング）を集める。録音そのものには手を加えない。
+function cmVtMediaPlaying(){
+ const out=[];
+ const scan=(doc,where)=>{try{doc.querySelectorAll('audio,video').forEach(m=>{if(!m.paused&&!m.ended)out.push({where,src:String(m.currentSrc||m.src||'').split('/').pop().slice(0,60),volume:Math.round((m.muted?0:m.volume)*100)/100})})}catch(e){}};
+ scan(document,'self');try{if(window.parent&&window.parent!==window)scan(window.parent.document,'parent')}catch(e){out.push({where:'parent',error:'blocked'})}
+ return out;
+}
+function cmVtTrackInfo(stream){
+ try{const t=stream.getAudioTracks()[0];if(!t)return null;const s={...(t.getSettings?.()||{})};delete s.deviceId;delete s.groupId;
+  return {label:String(t.label||'').slice(0,80),settings:s,muted:t.muted,ready:t.readyState}}catch(e){return {error:String(e?.message||e)}}
+}
 function cmVtStopMic(){
  const r=cmVt?.rec;if(!r)return;
  clearInterval(r.timer);clearTimeout(r.limit);
@@ -857,27 +868,31 @@ function cmVtRender(readQuestion){
 async function cmVtRecord(){
  if(!cmVt||cmVt.phase==='recording'||cmVt.phase==='starting'||cmVt.phase==='judging')return;
  stopSpeech();cmVt.error='';cmVt.phase='starting';cmVtRender(false);
- const mime=cmVtMime();let stream;
+ const mime=cmVtMime();let stream;const t0=performance.now();
+ const diag={ua:navigator.userAgent.slice(0,200),tts_speaking_before:!!window.speechSynthesis?.speaking,media_before:cmVtMediaPlaying()};
  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:true}})}
  catch(e){if(!cmVt)return;cmVt.phase='ready';cmVt.error='マイクが つかえません。ブラウザの マイクの きょかを たしかめてね。';cmVtRender(false);return}
  if(!cmVt||view!=='voicetest'){stream.getTracks().forEach(t=>t.stop());return}
  const recorder=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:32000});
- const rec={stream,recorder,chunks:[],seconds:0,mime,discard:false};cmVt.rec=rec;
- recorder.ondataavailable=e=>{if(e.data&&e.data.size)rec.chunks.push(e.data)};
- recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(rec.discard||!cmVt||cmVt.rec!==rec)return;cmVt.rec=null;cmVtSend(new Blob(rec.chunks,{type:mime}),mime,rec.startedAt?(performance.now()-rec.startedAt)/1000:null)};
+ const rec={stream,recorder,chunks:[],seconds:0,mime,discard:false,diag};cmVt.rec=rec;
+ diag.mic_open_ms=Math.round(performance.now()-t0);diag.track=cmVtTrackInfo(stream);diag.mime=mime;
+ rec.chunkLog=[];
+ recorder.ondataavailable=e=>{if(e.data&&e.data.size){rec.chunks.push(e.data);if(rec.chunkLog.length<200)rec.chunkLog.push([rec.startedAt?Math.round(performance.now()-rec.startedAt):-1,e.data.size])}};
+ recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(rec.discard||!cmVt||cmVt.rec!==rec)return;cmVt.rec=null;diag.chunks=rec.chunkLog;diag.track_end=cmVtTrackInfo(stream);cmVtSend(new Blob(rec.chunks,{type:mime}),mime,rec.startedAt?(performance.now()-rec.startedAt)/1000:null,diag)};
  // 「はなしてね」は録音が実際に始まってから出す。
- recorder.onstart=()=>{if(!cmVt||cmVt.rec!==rec)return;rec.startedAt=performance.now();cmVt.phase='recording';cmVtRender(false);
+ recorder.onstart=()=>{if(!cmVt||cmVt.rec!==rec)return;rec.startedAt=performance.now();diag.start_delay_ms=Math.round(rec.startedAt-t0);diag.media_during=cmVtMediaPlaying();diag.tts_speaking_during=!!window.speechSynthesis?.speaking;cmVt.phase='recording';cmVtRender(false);
   rec.timer=setInterval(()=>{rec.seconds++;if(rec.secEl)rec.secEl.textContent=String(rec.seconds)},1000);
-  rec.limit=setTimeout(cmVtFinish,20000)};
+  rec.limit=setTimeout(()=>{diag.stop_reason='limit_20s';cmVtFinish()},20000)};
  recorder.start(250);
 }
 function cmVtFinish(){
  const r=cmVt?.rec;if(!r||r.recorder.state==='inactive')return;
  clearInterval(r.timer);clearTimeout(r.limit);
+ if(r.diag){r.diag.stop_reason=r.diag.stop_reason||'button';r.diag.stop_pressed_ms=r.startedAt?Math.round(performance.now()-r.startedAt):null;r.diag.media_at_stop=cmVtMediaPlaying()}
  // 話し終わりの声が切れないよう、少しだけ録音を続けてから止める。
  cmVt.phase='judging';cmVtRender(false);setTimeout(()=>{try{r.recorder.stop()}catch(e){}},300);
 }
-function cmVtSend(blob,mime,seconds){
+function cmVtSend(blob,mime,seconds,diag=null){
  if(!cmVt)return;
  if(blob.size<500){cmVt.phase='ready';cmVt.error='みじかすぎて きこえなかったよ。ボタンを おしてから はなしてね。';cmVtRender(false);return}
  const reader=new FileReader();
@@ -885,7 +900,7 @@ function cmVtSend(blob,mime,seconds){
   if(!cmVt)return;
   const data=String(reader.result||'');const audio=data.slice(data.indexOf(',')+1);
   cmVt.requestId=cmUuid();cmVt.phase='judging';cmVtRender(false);
-  post('streamlit:setComponentValue',{dataType:'json',value:{action:'voice_test_judge',request_id:cmVt.requestId,writer:cm.writer,question_id:cmVtQuestion().id,audio,mime,seconds}});
+  post('streamlit:setComponentValue',{dataType:'json',value:{action:'voice_test_judge',request_id:cmVt.requestId,writer:cm.writer,question_id:cmVtQuestion().id,audio,mime,seconds,diag:diag?{...diag,blob_bytes:blob.size}:null}});
   const id=cmVt.requestId;
   setTimeout(()=>{if(cmVt&&cmVt.requestId===id&&cmVt.phase==='judging'){cmVt.phase='ready';cmVt.error='じかんが かかりすぎたよ。もういちど こたえてね。';cmVtRender(false)}},45000);
  };
@@ -1419,11 +1434,14 @@ def _openai_json(url, key, payload, timeout):
         return json.load(response)
 
 
+VOICE_TEST_HINT = ('6さいの子どもが、ことばをいくつか、あいだをあけて言います。聞こえたことばを、言いよどみも含めて'
+                   'すべて、言われた順に書き起こしてください。ことばを言いかえたり、まとめたり、省いたりしないでください。')
+
+
 def voice_test_transcribe(audio, ext, question, key, opener=urllib.request.urlopen):
     boundary = 'cm' + uuid.uuid4().hex
     # 問題文や正解の例は渡さない（聞こえた言葉が正解の言葉に引っぱられるのを防ぐ）。
-    hint = ('6さいの子どもが、ことばをいくつか、あいだをあけて言います。聞こえたことばを、言いよどみも含めて'
-            'すべて、言われた順に書き起こしてください。ことばを言いかえたり、まとめたり、省いたりしないでください。')
+    hint = VOICE_TEST_HINT
     fields = {'model': 'gpt-4o-transcribe', 'language': 'ja', 'response_format': 'json', 'prompt': hint}
     body = b''
     for name, value in fields.items():
@@ -1504,6 +1522,119 @@ def voice_test_judge(event, key, transcribe=voice_test_transcribe, grade=voice_t
     seconds = round(float(seconds), 1) if isinstance(seconds, (int, float)) and 0 <= seconds <= 60 else None
     return {'status': 'ok', 'transcript': transcript[:200], 'seconds': seconds, **judged,
             'elapsed_ms': round((_boot_time.perf_counter() - started) * 1000)}
+
+
+
+# ---- 音声認識の原因調査（テストのみ）----
+# 子どもの回答の判定には使わない。録音と、別の条件での文字起こし結果を保存し、精度が悪い原因を切り分ける。
+# 録音は非公開の保存場所に置き、7日たったものは保存のたびに削除する。
+VOICE_DIAG_BUCKET = 'kotoba-voice-diag'
+VOICE_DIAG_KEEP_DAYS = 7
+VOICE_DIAG_VARIANTS = (
+    # 名前, モデル, 指示文（今の指示文の影響を見るため、あり・なしを比べる）
+    ('old_noprompt', 'gpt-4o-transcribe', ''),
+    ('new_prompt', 'gpt-transcribe', 'HINT'),
+    ('new_noprompt', 'gpt-transcribe', ''),
+)
+
+
+def voice_diag_transcribe(audio, ext, key, model, prompt, opener=urllib.request.urlopen):
+    boundary = 'cm' + uuid.uuid4().hex
+    fields = [('model', model), ('response_format', 'json'),
+              ('languages[]', 'ja') if model == 'gpt-transcribe' else ('language', 'ja')]
+    if prompt:
+        fields.append(('prompt', prompt))
+    body = b''
+    for name, value in fields:
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n').encode()
+    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="answer.{ext}"\r\n'
+             f'Content-Type: application/octet-stream\r\n\r\n').encode() + audio + f'\r\n--{boundary}--\r\n'.encode()
+    request = urllib.request.Request('https://api.openai.com/v1/audio/transcriptions', data=body, method='POST',
+                                     headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'multipart/form-data; boundary=' + boundary})
+    with opener(request, timeout=30) as response:
+        return str(json.load(response).get('text', '')).strip()
+
+
+def _voice_diag_clean(value, limit=20000):
+    try:
+        text = json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return {}
+    return json.loads(text) if len(text) <= limit else {'truncated': text[:limit]}
+
+
+def voice_diag_record(url, service_key, ai_key, row, audio, ext):
+    """判定の後ろで動かす（子どもの待ち時間は増やさない）。失敗しても学習には影響させない。"""
+    import threading
+    from datetime import timedelta
+
+    def run():
+        compare = {}
+        for name, model, prompt in VOICE_DIAG_VARIANTS:
+            started = _boot_time.perf_counter()
+            try:
+                text = voice_diag_transcribe(audio, ext, ai_key, model, VOICE_TEST_HINT if prompt == 'HINT' else prompt)
+                compare[name] = {'model': model, 'prompt': bool(prompt), 'text': text[:300]}
+            except urllib.error.HTTPError as exc:
+                try:
+                    detail = exc.read()[:300].decode('utf-8', 'replace')
+                except Exception:
+                    detail = ''
+                compare[name] = {'model': model, 'prompt': bool(prompt), 'error': f'http {exc.code}', 'detail': detail}
+            except Exception as exc:
+                compare[name] = {'model': model, 'prompt': bool(prompt), 'error': type(exc).__name__}
+            compare[name]['ms'] = round((_boot_time.perf_counter() - started) * 1000)
+        row['compare'] = compare
+        try:
+            client = create_client(url, service_key, options=_supabase_options())
+        except Exception:
+            return
+        path = f"{row.get('profile_id') or 'unknown'}/{datetime.now(timezone.utc):%Y%m%d}/{row['request_id']}.{ext}"
+        try:
+            client.storage.from_(VOICE_DIAG_BUCKET).upload(path, audio, {'content-type': row.get('mime') or 'application/octet-stream', 'upsert': 'true'})
+            row['audio_path'] = path
+        except Exception as exc:
+            row['client'] = {**(row.get('client') or {}), 'upload_error': type(exc).__name__}
+        try:
+            client.table('kotoba_voice_diag').insert(row).execute()
+        except Exception:
+            pass
+        try:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=VOICE_DIAG_KEEP_DAYS)).isoformat()
+            old = client.table('kotoba_voice_diag').select('id,audio_path').lt('created_at', cutoff).limit(100).execute().data or []
+            paths = [o['audio_path'] for o in old if o.get('audio_path')]
+            if paths:
+                client.storage.from_(VOICE_DIAG_BUCKET).remove(paths)
+            if old:
+                client.table('kotoba_voice_diag').delete().in_('id', [o['id'] for o in old]).execute()
+        except Exception:
+            pass
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def voice_diag_start(event, result, profile, url, service_key, ai_key):
+    if not (url and service_key and ai_key):
+        return
+    mime = str(event.get('mime') or '').split(';')[0].strip().lower()
+    if mime not in VOICE_TEST_MIME:
+        return
+    try:
+        audio = base64.b64decode(str(event.get('audio') or ''), validate=True)
+    except ValueError:
+        return
+    if not 500 <= len(audio) <= VOICE_TEST_MAX_AUDIO_BYTES:
+        return
+    seconds = event.get('seconds')
+    row = {
+        'profile_id': profile, 'question_id': str(event.get('question_id') or '')[:80],
+        'request_id': str(event.get('request_id') or uuid.uuid4())[:40], 'mime': str(event.get('mime') or '')[:60],
+        'audio_bytes': len(audio), 'record_seconds': round(float(seconds), 2) if isinstance(seconds, (int, float)) and 0 <= seconds <= 120 else None,
+        'client': _voice_diag_clean(event.get('diag') if isinstance(event.get('diag'), dict) else {}),
+        'main': _voice_diag_clean({k: result.get(k) for k in ('status', 'stage', 'transcript', 'grade', 'heard', 'said', 'valid_count', 'elapsed_ms')}
+                                  | {'model': 'gpt-4o-transcribe', 'prompt': True}),
+    }
+    voice_diag_record(url, service_key, ai_key, row, audio, VOICE_TEST_MIME[mime])
 
 
 
@@ -1752,6 +1883,8 @@ def main():
                 or request_id==previous.get('request_id')):
             return
         result=voice_test_judge(event,ai_key)
+        try:voice_diag_start(event,result,context.get('profile_id'),url,key,ai_key)
+        except Exception:pass
         st.session_state['voice_test_result']={**result,'request_id':request_id}
         st.rerun()
         return
