@@ -42,6 +42,11 @@ def _asset_stamp(*names):
     here = Path(__file__)
     return tuple((n, here.with_name(n).stat().st_mtime_ns, here.with_name(n).stat().st_size) for n in names)
 
+def _usage_art_stamp():
+    names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin")
+    return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
+
+
 PACKED_HTML_STAMP = _asset_stamp(Path(__file__).name, 'kotoba_art_d4ae4222da.bin', 'kotoba_art_continuation.bin')
 
 @st.cache_resource(max_entries=2, show_spinner=False)
@@ -309,27 +314,45 @@ KOTOBA_RECORDED_SPEAK = r"""function speak(text,{onStart,onEnd,onFailure,onCance
 """
 
 
+def _read_usage_art_part(path):
+    raw = path.read_bytes()
+    header, content = raw.split(b"\n", 1)
+    rows = json.loads(header)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("empty art index")
+    arts = {}
+    offset = 0
+    for qid, size, alt in rows:
+        if not isinstance(qid, str) or not qid or not all(c.isascii() and (c.isalnum() or c in "_-") for c in qid) or qid in arts or not isinstance(alt, str) or not isinstance(size, int) or not 0 < size <= len(content)-offset:
+            raise ValueError("invalid art index")
+        arts[qid] = (offset, size, alt)
+        offset += size
+    if offset != len(content):
+        raise ValueError("invalid art size")
+    return arts, content
+
+
+
 def _kotoba_usage_art():
-    """「言葉の使い方」の場面絵（kotoba_usage_art.bin）。1行目が [問題ID, バイト数, 説明] の一覧、続けてWebP画像を順に並べたもの。"""
-    path = Path(__file__).with_name("kotoba_usage_art.bin")
-    if not path.is_file():
+    paths = [Path(__file__).with_name(name) for name, _, _ in _usage_art_stamp()]
+    if not paths:
         return {}, memoryview(b""), ""
     try:
-        raw = path.read_bytes()
-        header, content = raw.split(b"\n", 1)
-        rows = json.loads(header)
-        if not isinstance(rows, list) or not rows:
-            raise ValueError("empty art index")
-        arts = {}
+        index = {}
+        parts = []
         offset = 0
-        for qid, size, alt in rows:
-            if not isinstance(qid, str) or not qid or not all(c.isascii() and (c.isalnum() or c in "_-") for c in qid) or qid in arts or not isinstance(alt, str) or not isinstance(size, int) or not 0 < size <= len(content)-offset:
-                raise ValueError("invalid art index")
-            arts[qid] = (offset, size, alt)
-            offset += size
-        if offset != len(content):
-            raise ValueError("invalid art size")
-        return arts, memoryview(content), hashlib.sha256(raw).hexdigest()
+        digest = hashlib.sha256()
+        for path in paths:
+            entries, content = _read_usage_art_part(path)
+            if index.keys() & entries.keys():
+                raise ValueError("duplicate question ID across art files")
+            index.update({qid: (start + offset, size, alt)
+                          for qid, (start, size, alt) in entries.items()})
+            digest.update(hashlib.sha256(path.name.encode()).digest())
+            digest.update(hashlib.sha256(content).digest())
+            parts.append(content)
+            offset += len(content)
+        return index, memoryview(b"".join(parts)), digest.hexdigest()
     except (OSError, ValueError, TypeError):
         logging.getLogger(__name__).warning("Could not load packaged kotoba usage art", exc_info=True)
         return {}, memoryview(b""), ""
@@ -2507,7 +2530,7 @@ def main():
     if re.fullmatch(r'[0-9a-f]{16}',pinned) and (pinned_folder/'index.html').exists():
         board=components.declare_component('chocomana_kotoba_'+pinned,path=str(pinned_folder));digest=pinned
     else:
-        board, digest = component(_packed_html(PACKED_HTML_STAMP), APP_SOURCE_DIGEST, PACKED_HTML_STAMP)
+        board, digest = component(_packed_html(PACKED_HTML_STAMP), APP_SOURCE_DIGEST, PACKED_HTML_STAMP + _usage_art_stamp())
         st.session_state['cm_frontend_digest']=digest
     event=board(**args,ack=st.session_state.get('ack'),key='chocomana_board_'+digest,default=None)
     if not isinstance(event,dict):return
