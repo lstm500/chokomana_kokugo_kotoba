@@ -1438,6 +1438,32 @@ def _app_source_digest(stamp):
 APP_SOURCE_DIGEST = _app_source_digest(PACKED_HTML_STAMP[0])
 
 
+def _externalize_webp(frontend, folder):
+    """Store inline WebP images beside index.html so the browser loads only displayed images."""
+    import re
+
+    media = folder / "kotoba-images"
+    media.mkdir(exist_ok=True)
+
+    def image_url(encoded):
+        data = base64.b64decode(encoded, validate=True)
+        target = media / (hashlib.sha256(data).hexdigest() + ".webp")
+        if not target.exists() or target.stat().st_size != len(data):
+            with tempfile.NamedTemporaryFile(dir=media, delete=False) as tmp:
+                tmp.write(data)
+            Path(tmp.name).replace(target)
+        return f"kotoba-images/{target.name}"
+
+    pattern = r"""(['"])data:image/webp;base64,([A-Za-z0-9+/=]+)\1"""
+    frontend = re.sub(pattern, lambda m: m[1] + image_url(m[2]) + m[1], frontend)
+    prefix = "const CM_LOGIC_HINT_ART = "
+    start = frontend.index(prefix) + len(prefix)
+    images, end = json.JSONDecoder().raw_decode(frontend, start)
+    urls = [image_url(image) for image in images]
+    frontend = frontend[:start] + json.dumps(urls) + frontend[end:]
+    return frontend.replace("'data:image/webp;base64,'+CM_LOGIC_HINT_ART[artId]", "CM_LOGIC_HINT_ART[artId]")
+
+
 # 先頭が _ の引数はキャッシュの鍵に使わない（44MBの文字列を毎回ハッシュしない）。鍵は source_digest と asset_stamp。
 @st.cache_resource(max_entries=2)
 def component(_packed_html, source_digest='', asset_stamp=()):
@@ -1452,6 +1478,15 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_default_level_frontend(frontend)
     frontend = _kotoba_voice_test_frontend(frontend)
     frontend = _kotoba_none_followup_frontend(frontend)
+    height_rule = "const height=Math.max(1,Math.ceil(document.body.getBoundingClientRect().height));"
+    assert frontend.count(height_rule) == 1
+    frontend = frontend.replace(height_rule, """const measured=Math.ceil(document.body.getBoundingClientRect().height);
+ let height=measured;
+ if(!(height>1)){
+  let hostHeight=0;
+  try{hostHeight=window.parent.visualViewport?.height||window.parent.innerHeight||0}catch{}
+  height=cmFrameHeight>1?cmFrameHeight:Math.max(240,Math.ceil(hostHeight||window.innerHeight||0));
+ }""", 1)
     frontend = _kotoba_answer_ui_frontend(frontend)
     frontend = _kotoba_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
@@ -1467,7 +1502,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
         frontend = frontend.replace("function cmTtsStart(){", "function cmTtsStart(basis){", 1)
         frontend = frontend.replace("observation_basis:'SpeechSynthesisUtterance.onstart'", "observation_basis:basis", 1)
         frontend = frontend.replace("自動（おすすめ）", "自動（収録音声を優先）", 1)
-    digest = hashlib.sha256((audio_digest + art_digest + frontend).encode()).hexdigest()[:16]
+    digest = hashlib.sha256(("webp-files-v1" + audio_digest + art_digest + frontend).encode()).hexdigest()[:16]
     folder = Path(tempfile.gettempdir()) / ("chocomana_component_" + digest)
     folder.mkdir(parents=True, exist_ok=True)
     if clips:
@@ -1490,9 +1525,10 @@ def component(_packed_html, source_digest='', asset_stamp=()):
                 Path(tmp.name).replace(art_path)
     target = folder / "index.html"
     if not target.exists():
-        tmp = folder / "index.tmp"
-        tmp.write_text(frontend, encoding="utf-8")
-        tmp.replace(target)
+        frontend = _externalize_webp(frontend, folder)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as tmp:
+            tmp.write(frontend)
+        Path(tmp.name).replace(target)
     return components.declare_component("chocomana_kotoba_" + digest, path=str(folder)), digest
 
 def _supabase_options():
