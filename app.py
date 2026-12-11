@@ -526,7 +526,7 @@ function cmIsNoneCorrectIndex(){
   session.noneChoiceIndexes.includes(session.index):session.noneChoiceIndex===session.index;
 }
 function cmCurrentChoiceVariant(q){
- if(q.kind==='explain'||!Object.hasOwn(session,'noneChoiceIndex'))return null;
+ if(q.kind==='explain')return null;
  return cmIsNoneCorrectIndex()&&cmHasNoneDistractors(q)?
   'none_correct_v1':'none_option_v1';
 }
@@ -694,13 +694,13 @@ def _kotoba_none_frontend(frontend):
         ("const displayedChoices=shuffle(q.options);cmDrawChoices=displayedChoices;\n  const answers=[...displayedChoices,'わからない'];",
          """const variant=cmCurrentChoiceVariant(q);
   const displayedChoices=shuffle(cmVisibleChoiceValues(q,variant));
-  const answers=[...displayedChoices,variant?CM_NONE_CHOICE:'わからない'];
-  cmDrawChoices=variant?answers:displayedChoices;
+  const answers=[...displayedChoices,CM_NONE_CHOICE];
+  cmDrawChoices=answers;
   cmQuestionAudio.correctChoice=variant==='none_correct_v1'?CM_NONE_CHOICE:q.answer;"""),
         ('const choiceNodes=displayedChoices.map((value,index)=>{',
-         'const choiceNodes=(variant?answers:displayedChoices).map((value,index)=>{'),
+         'const choiceNodes=answers.map((value,index)=>{'),
         ("[...choiceNodes,el('li',{class:'choice',text:'わからない'})]);",
-         "variant?choiceNodes:[...choiceNodes,el('li',{class:'choice',text:'わからない'})]);"),
+         "choiceNodes);"),
         ('answer(match,match===state.question.answer,method);',
          'answer(match,match===state.correctChoice,method);'),
         (" const first=heard[0]||'';\n if(first.includes",
@@ -1073,6 +1073,11 @@ function cmNfStopMic(discard=true){
  try{if(discard)r.discard=true;if(r.recorder.state!=='inactive')r.recorder.stop()}catch(e){}
  if(discard)r.stream?.getTracks().forEach(t=>t.stop());
 }
+function cmNfPrompt(q){
+ return q.kind==='idiom'&&(!q.id.includes('-cloze')&&!q.id.endsWith('-scene'))
+  ? '「'+kotobaAdultSource(q.word,q)+'」はどんな[[意味|いみ]]かな？　じぶんのことばで[[話|はな]]してね。'
+  : 'この[[問題|もんだい]]にぴったりの[[答|こた]]えを、じぶんのことばで[[話|はな]]してね。';
+}
 function cmNfShow(p,q,r){
  const st=cmNfState()||(cmNfSet({phase:'ask'}),cmNfState());
  // 読み込み直しなどで途中の状態が残ったときは、やり直せる状態に戻す。
@@ -1080,7 +1085,7 @@ function cmNfShow(p,q,r){
  cmSetPhase('feedback');
  const box=el('div',{class:'feedback cm-nf',role:'status'});
  box.append(el('strong',{text:'[[正解|せいかい]]！「どれでもない」だね。'}));
- box.append(el('p',{class:'cm-nf-q',text:'では、[[本当|ほんとう]]の[[答|こた]]えは[[何|なん]]だと[[思|おも]]う？　[[声|こえ]]で[[答|こた]]えてね。'}));
+ box.append(el('p',{class:'cm-nf-q',text:cmNfPrompt(q)}));
  const ph=cmNfState().phase;
  if(ph==='recording'){
   const lv=cmNfState().listen||'ready';
@@ -1106,7 +1111,7 @@ function cmNfShow(p,q,r){
  }
  p.append(box);
  requestAnimationFrame(()=>{try{box.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}});
- if(ph==='ask'&&!cmNfState().asked){cmNfSet({asked:true});speak(['せいかい！ どれでもない だね。','では、ほんとうの こたえは なんだと おもう？ こえで こたえてね。'],{immediate:true})}
+ if(ph==='ask'&&!cmNfState().asked){cmNfSet({asked:true});speak(['せいかい！ どれでもない だね。',cmNfPlain(cmNfPrompt(q))],{immediate:true})}
  if(ph==='confirm'&&!cmNfState().confirmRead){cmNfSet({confirmRead:true});speak(['きこえた ことばは、'+cmNfPlain(cmNfState().display||cmNfState().transcript)+'。','この こたえで いい？'],{immediate:true})}
 }
 function cmNfPlain(v){return String(v||'').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2')}
@@ -1234,6 +1239,7 @@ function cmNfConfirm(q){
 function cmNfReceive(res){
  const st=cmNfState();
  if(st&&res&&st.checkId&&res.request_id===st.checkId){
+  if(res.status==='unclear'){cmNfSet({phase:'ask',checkId:null,requestId:null,displayRequestId:null,check:null,error:'うまく[[聞|き]]こえなかったよ。もう[[一度|いちど]][[話|はな]]してね。'});drawQuestion();return}
   const ok=res.status==='ok'&&res.transcript===st.transcript;
   cmNfSet({checkId:null,displayRequestId:null,...(ok&&res.display?{display:res.display}:{}),...(ok&&typeof res.correct==='boolean'?{check:{correct:res.correct,heard:res.heard||'',comment:res.comment||''}}:{})});
   const now=cmNfState();
@@ -1249,6 +1255,7 @@ function cmNfReceive(res){
   cmNfSet({phase:'ask',requestId:null,error:res.status==='unclear'?'うまく[[聞|き]]こえなかったよ。もう[[一度|いちど]][[答|こた]]えてね。':res.status==='rejected'?'[[受|う]]け[[付|つ]]けられなかったよ。もう[[一度|いちど]][[答|こた]]えてね。':'AIにつながらなかったよ。もう[[一度|いちど]][[答|こた]]えてね。'});
   drawQuestion();return;
  }
+ if(res.status==='unclear'){cmNfSet({phase:'ask',checkId:null,requestId:null,displayRequestId:null,check:null,error:'うまく[[聞|き]]こえなかったよ。もう[[一度|いちど]][[話|はな]]してね。'});drawQuestion();return}
  if(st.phase!=='judging')return;
  if(res.status!=='ok'){cmNfSet({phase:'confirm',requestId:null,error:''});cmNfSet({error:'AIにつながらなかったよ。もう[[一度|いちど]][[押|お]]してね。'});drawQuestion();return}
  cmNfDone({correct:!!res.correct,heard:st.display||res.heard||'',comment:res.comment||''});
@@ -1291,7 +1298,7 @@ def _kotoba_none_followup_frontend(frontend):
         ("function nextQuestion(){cancel();", "function nextQuestion(){cmNfStopMic(true);cancel();"),
         # 追加の質問の最中は「もう一度聞く」で答えを言わない（質問だけを読み直す）。
         ("  if(session.phase==='feedback') {\n   speakFeedback(q,session.answers.at(-1));",
-         "  if(session.phase==='feedback'&&cmNfNeeded(session.answers.at(-1))) {\n   speak('では、ほんとうの こたえは なんだと おもう？ こえで こたえてね。',{immediate:true});\n  }else if(session.phase==='feedback') {\n   speakFeedback(q,session.answers.at(-1));"),
+         "  if(session.phase==='feedback'&&cmNfNeeded(session.answers.at(-1))) {\n   speak(cmNfPlain(cmNfPrompt(q)),{immediate:true});\n  }else if(session.phase==='feedback') {\n   speakFeedback(q,session.answers.at(-1));"),
         ("if(args.voice_test_result)cmVtReceive(args.voice_test_result);",
          "if(args.voice_test_result)cmVtReceive(args.voice_test_result);if(args.none_followup_result)cmNfReceive(args.none_followup_result);"),
         ('</style>', KOTOBA_NONE_FOLLOW_CSS + '</style>'),
@@ -2152,6 +2159,8 @@ def none_followup_grade(transcript, event, key, post=_openai_json):
                 '判定は言葉が一字一句同じかではなく、意味で決める。correct_answer は正解の一例にすぎない。'
                 '問題の文脈で、問われていること（反対の意味、同じ意味、なかま、使い方など）に答えとして通じる内容なら correct=true。'
                 '例：「明るい」の反対に「明るくない」、「乗る」の反対に「降りる」「出る」、「大きい」と同じ意味に「でかい」など、一般にそう言って通じる言い方は正解。'
+                '慣用句は意味の中心が伝われば、短い説明や具体例でも正解。「耳を傾ける」に「人のお話をよく聞く」は正解。'
+                '単語が一部同じでも「耳を横に倒す」のように文字どおりで意味が異なる答えは不正解。'
                 '意味がずれている、問われている関係になっていない、別のことを言っている場合は false。'
                 'heard には子どもが答えた言葉だけを、常用漢字は漢字にして [[漢字|よみがな]] のふりがなを付けて書く。'
                 'comment は子どもに読み上げる文。correct のときは短くほめ、正解の例と言い方がちがうときは「〇〇とも言えるね」と正解の例も一言そえる（50字以内）。'
@@ -2278,8 +2287,13 @@ def none_followup_judge(event, key, grade=none_followup_grade):
         judged = grade(transcript.strip(), event, key)
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return {'status': 'unavailable', 'stage': 'grade'}
+    if judged.get('unclear'):
+        return {'status': 'unclear'}
+    comment = judged.get('comment') or ''
+    if not judged.get('correct') and not comment.strip():
+        comment = 'この問題の答えは「' + event['answer'] + '」だよ。' + str(event.get('explanation') or '')
     return {'status': 'ok', 'correct': bool(judged.get('correct')),
-            'heard': voice_test_ruby(judged.get('heard', ''), 80), 'comment': voice_test_ruby(judged.get('comment', ''))}
+            'heard': voice_test_ruby(judged.get('heard', ''), 80), 'comment': voice_test_ruby(comment)}
 
 
 def voice_diag_note(url, service_key, row):
