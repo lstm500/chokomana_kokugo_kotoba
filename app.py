@@ -1303,6 +1303,10 @@ def _kotoba_none_followup_frontend(frontend):
 
 
 KOTOBA_ANSWER_UI_CSS = (
+    ".choices.cm-spoken-choices>li.choice.cm-voice-candidate,"
+    ".cm-voice-answer button.cm-speak-button.cm-mic-live,"
+    ".cm-voice-answer button.cm-speak-button:active{background:#fff0b5!important;"
+    "color:#302510!important;border-color:#94600c!important;box-shadow:inset 0 0 0 1px #94600c!important}"
     ".cm-answer-row{display:grid;grid-template-columns:1fr auto;gap:8px}"
     ".cm-voice-answer .cm-answer-row button{justify-self:stretch;min-height:48px;font-size:18px}"
     ".cm-voice-answer>button.primary{justify-self:stretch;min-height:52px;font-size:19px}"
@@ -1316,6 +1320,13 @@ def _kotoba_answer_ui_frontend(frontend):
     ・「この答えで こたえる」はマイクのボタンのすぐ下に出し、出たら画面内に入るようにする。
     ・正誤と解説・「つぎへ」は問題のすぐ下に出し、解説の位置まで画面を動かす。"""
     patches = (
+        ("listen.hidden=!Recognition;", "listen.classList.add('cm-speak-button');listen.hidden=!Recognition;"),
+        ("const engine=active.engine;\n  active.engine=null;",
+         "const engine=active.engine;\n  active.engine=null;listen.classList.remove('cm-mic-live');"),
+        ("   engine.start();", "   engine.start();listen.classList.add('cm-mic-live');"),
+        ("function resetRecognitionControls(){", "function resetRecognitionControls(){listen.classList.remove('cm-mic-live');"),
+        ("    active.engine=null;\n    retry();", "    active.engine=null;listen.classList.remove('cm-mic-live');\n    retry();"),
+        ("    active.engine=null;\n    if(event.error", "    active.engine=null;listen.classList.remove('cm-mic-live');\n    if(event.error"),
         ("card.append(listen,label,input,message,result,confirm);\n return card;",
          "kotobaWriteText(label,'こたえを 文字で 入れてね');\n"
          " const typeBtn=cmAnswerButton('⌨ 文字',()=>{\n"
