@@ -2759,7 +2759,22 @@ def main():
     if not isinstance(event,dict):return
     def _cm_save(event):
         # 学習記録の保存（画面からの保存依頼1件を処理する）。処理したら True。
-        if not context or not isinstance(event,dict):return False
+        nonlocal context
+        if not isinstance(event,dict):return False
+        if not context and not preview and client and 'revision' in event:
+            # アプリの更新や通信の切り替えでサーバー側の画面情報が消えると、画面は気づかないまま
+            # 保存を送り続け、すべて捨てられていた。保存に付いている端末・学習者・版から接続し直す。
+            try:
+                device=event.get('device');profile_id=resolve_identity(client,device)
+                if not profile_id or event.get('profile_id')!=profile_id or not isinstance(event.get('writer'),str):return False
+                loaded,rev=load_state(client,profile_id)
+            except Exception:
+                return False
+            context={'identity_ready':True,'hello_id':None,'linked':True,'profile_id':profile_id,'revision':rev,'initial':loaded,'need_anonymous':False,'integration_message':'Supabase 接続済み'}
+            st.session_state['cm_context']=context
+            st.session_state['cm_device']=device;st.session_state['cm_writer']=event['writer'];st.session_state['cloud_state']=loaded
+            st.session_state['revision']=rev;st.session_state['cm_rev_chain']=[rev] if rev is not None else [];st.session_state['processed_seq']=0
+        if not context:return False
         seq=event.get('seq')
         if type(seq) is not int or seq<=st.session_state.get('processed_seq',0):return False
         profile=context['profile_id'];state=event.get('state');ack={'seq':seq,'profile_id':profile,'ok':False,'integration_ok':False}
