@@ -1289,7 +1289,7 @@ function cmNfAnswerForms(q){
 function cmNfHeard(q,outs){
  if(!session||!cmNfState())return;
  const transcript=outs[0].slice(0,200),alternatives=outs.slice(0,5).map(v=>v.slice(0,200));
- const forms=cmNfAnswerForms(q),exact=alternatives.some(v=>forms.includes(cmNfNorm(v)));
+ const forms=cmNfAnswerForms(q),kforms=forms.map(f=>cmToKana(f,q)),exact=alternatives.some(v=>forms.includes(cmNfNorm(v))||kforms.includes(cmToKana(cmNfNorm(v),q)));
  if(exact){
   // 正解の言葉そのもの：表示も判定もその場で決まる（AIを使わない）
   const shown=String(kotobaAdultSource(q.answer,q)||q.answer);
@@ -1603,6 +1603,80 @@ def _externalize_webp(frontend, folder):
 
 
 # 先頭が _ の引数はキャッシュの鍵に使わない（44MBの文字列を毎回ハッシュしない）。鍵は source_digest と asset_stamp。
+KOTOBA_VOICE_MATCH_FRONTEND = r'''
+// 声の答えの照合。音声認識は、言い方（イントネーション）が少しちがうだけで、同じ音の別の漢字・かな・
+// のばす音や濁点のちがいなどで書き起こすことがある。答えと聞こえた言葉を「読み（かな）」にそろえて比べ、
+// 少しのちがいなら補う（選ばれた答えは「この答えで こたえる」で子どもが確かめる）。
+let cmLastSpokenScore=0;
+function cmKanaNorm(s){
+ return String(s||'').normalize('NFKC').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96))
+  .replace(/[^\p{L}\p{N}]/gu,'').replace(/ー/g,'')
+  .replace(/([こごそぞとどのほぼぽもよろょ])う/g,'$1お').replace(/([けげせぜてでねへべぺめれ])い/g,'$1え')
+  .replace(/ぢ/g,'じ').replace(/づ/g,'ず').replace(/を/g,'お');
+}
+function cmQuestionReadings(question){
+ const map=new Map();
+ const add=v=>{if(v==null)return;for(const m of String(kotobaAdultSource(v,question)).matchAll(/\[\[([^|\]]+)\|([^\]]+)\]\]/g))if(!map.has(m[1]))map.set(m[1],m[2])};
+ if(question){add(question.prompt);add(question.answer);add(question.word);add(question.explanation);(question.options||[]).forEach(add)}
+ return map;
+}
+function cmToKana(text,question,local){
+ let s=String(text||'').normalize('NFKC');
+ if(/[\p{Script=Han}々]/u.test(s)){
+  for(const [w,r] of [...(local||cmQuestionReadings(question)).entries()].sort((a,b)=>b[0].length-a[0].length))if(s.includes(w))s=s.split(w).join(r);
+  const spans=cmRubyPlainSpans(s);
+  s=spans.reduceRight((t,[a,b,r])=>t.slice(0,a)+r+t.slice(b),s);
+ }
+ return cmKanaNorm(s);
+}
+function cmSpokenStrip(k){
+ return String(k||'').replace(/^(?:えーと|ええと|えっと|あのー|あの|うーん|うんと|んー)+/,'').replace(/(?:です|ですか|だよ|だと(?:おも|思)う|だと(?:おも|思)います|だね)$/,'');
+}
+function cmIsNoneUtterance(transcripts){
+ return transcripts.slice(0,5).some(t=>{
+  const k=cmKanaNorm(cmSpokenStrip(cmAnswerSpeechKey(t)));
+  return /^(?:どれでもな[いー]*|どれでも無|どれもな[いー]*|どれも(?:ちが|違)[うい]|(?:どれも)?(?:あてはま|当てはま)らな|(?:ぜんぶ|全部)(?:ちが|違)[うい])/.test(k)
+   ||(k.length>=5&&k.length<=8&&cmAnswerDistance(k,'どれでもない')<=1);
+ });
+}
+function cmMatchSpokenAnswer(transcripts, choices, question){
+ cmLastSpokenScore=0;
+ const first=cmAnswerSpeechKey(transcripts[0]||'').slice(0,160);
+ if(choices.includes(CM_NONE_CHOICE)&&cmIsNoneUtterance(transcripts))return CM_NONE_CHOICE;
+ choices=choices.filter(value=>value!==CM_NONE_CHOICE);
+ if(first.includes('÷')||cmIsChoiceNumber(first)||cmSpokenDivision(first)!==null||cmSpokenInteger(first)!==null)
+  return cmMatchNumericAnswer(first,choices,question);
+ const local=cmQuestionReadings(question);
+ const heard=transcripts.slice(0,5).map(t=>{const key=cmSpokenStrip(cmAnswerSpeechKey(t)).slice(0,160);return {key,kana:cmToKana(key,question,local)}});
+ const best=choices.map(value=>{
+  const forms=cmVoiceAnswerForms(value,question);
+  const kforms=[...new Set(forms.map(f=>cmToKana(f,question,local)).filter(Boolean))];
+  let score=0,exact=false;
+  heard.forEach(({key,kana},index)=>{
+   if(!key||cmIsChoiceNumber(key))return;
+   const pen=index*.05;
+   if(forms.includes(key)){score=Math.max(score,1-pen);exact=exact||index===0}
+   for(const f of kforms){
+    if(!kana)continue;
+    if(kana===f){score=Math.max(score,.97-pen);exact=exact||index===0;continue}
+    const L=Math.max(kana.length,f.length),S=Math.min(kana.length,f.length);
+    if(S<2)continue;
+    if(S>=4&&(f.includes(kana)||kana.includes(f))&&S/L>=.6)score=Math.max(score,.86-(1-S/L)*.3-pen);
+    const d=cmAnswerDistance(kana,f);
+    if(d<=Math.min(5,Math.max(1,Math.floor(L*.3))))score=Math.max(score,.92-d*.06-d/L*.5-pen);
+   }
+  });
+  return {value,score,exact};
+ }).sort((a,b)=>b.score-a.score);
+ // いちばん目の聞き取りが、ある答えの表記か読みとそのまま同じなら、その答えにする。
+ const exacts=best.filter(x=>x.exact);
+ if(exacts.length===1){cmLastSpokenScore=1;return exacts[0].value}
+ const ok=best[0]?.score>=.62&&best[0].score-(best[1]?.score??0)>=.08;
+ cmLastSpokenScore=ok?best[0].score:0;
+ return ok?best[0].value:null;
+}
+'''
+
 @st.cache_resource(max_entries=2)
 def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = zlib.decompress(base64.b64decode(_packed_html)).decode('utf-8')
@@ -1636,7 +1710,14 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     old = "return raw.replace(cmRubyMarker,'$1').replace("
     assert frontend.count(old) == 1
     frontend = frontend.replace(old, "return raw.replace(cmRubyMarker,question&&question.kind==='kanji'?'$2':'$1').replace(", 1)
-    frontend = frontend.replace(anchor, kanji_setup + anchor, 1)
+    frontend = frontend.replace(anchor, kanji_setup + KOTOBA_VOICE_MATCH_FRONTEND + anchor, 1)
+    # 読みで十分に近いと分かったときは、AIを待たずにその答えを出す。
+    old = "function cmMatchSpokenAnswer(transcripts, choices, question) {"
+    assert frontend.count(old) == 1
+    frontend = frontend.replace(old, "function cmMatchSpokenAnswerV1(transcripts, choices, question) {", 1)
+    old = "const exact=local!==null&&cmVoiceAnswerForms(local,state.question).includes(heard);"
+    assert frontend.count(old) == 1
+    frontend = frontend.replace(old, "const exact=local!==null&&(cmVoiceAnswerForms(local,state.question).includes(heard)||cmLastSpokenScore>=.8);", 1)
     frontend = _kotoba_none_frontend(frontend)
     frontend = _kotoba_reason_frontend(frontend)
     frontend = _kotoba_feedback_gate_frontend(frontend)
@@ -2110,6 +2191,8 @@ def voice_test_ruby(text, limit=240):
             return m.group(0)
         return base
     text = CM_RUBY_RE.sub(keep, str(text or ''))
+    # AIが「半分[[半分|はんぶん]]」のように同じ言葉を重ねて返すことがあるので、重なりを消す。
+    text = re.sub(r'([^\[\]|\s]+?)(\[\[\1\|)', r'\2', text)
     if len(text) > limit:
         text = voice_test_plain(text)[:limit]
     # 記法の外に残った [[ ]] だけを消す（正しい記法は残す）。
