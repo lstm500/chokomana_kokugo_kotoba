@@ -1180,6 +1180,7 @@ KOTOBA_VOICE_TEST_CSS = ".cm-vt-prompt{font-size:24px;line-height:1.6}.cm-vt-are
 KOTOBA_NONE_FOLLOW_JS = r"""
 // ---- 「どれでもない」が正解のとき：ほんとうの答えを声で答える追加の質問 ----
 var cmNfRec=null;
+const cmNfLive=new Set();
 function cmNfState(){return session&&session.cmNf&&session.cmNf.index===session.index?session.cmNf:null}
 function cmNfNeeded(r){
  if(!session||!r||!r.noneChoiceCorrect||!r.correct||r.self)return false;
@@ -1199,9 +1200,12 @@ function cmNfPrompt(q){
   : 'この[[問題|もんだい]]にぴったりの[[答|こた]]えを、じぶんのことばで[[話|はな]]してね。';
 }
 function cmNfShow(p,q,r){
- const st=cmNfState()||(cmNfSet({phase:'ask'}),cmNfState());
- // 読み込み直しなどで途中の状態が残ったときは、やり直せる状態に戻す。
- if((st.phase==='recording'&&!cmNfRec)||((st.phase==='transcribing'||st.phase==='judging')&&!st.requestId&&!st.checkId))cmNfSet({phase:st.phase==='judging'&&st.transcript?'confirm':'ask'});
+ let st=cmNfState()||(cmNfSet({phase:'ask'}),cmNfState());
+ // 読み込み直しや別の画面で再開したときは、この画面で送っていない依頼の返事は来ない。
+ // 待ちのまま止まらないよう、その依頼を消して、やり直せる状態に戻す。
+ if(st.requestId&&!cmNfLive.has(st.requestId))st=(cmNfSet({requestId:null}),cmNfState());
+ if(st.checkId&&!cmNfLive.has(st.checkId))st=(cmNfSet({checkId:null,displayRequestId:null}),cmNfState());
+ if((st.phase==='recording'&&!cmNfRec)||((st.phase==='transcribing'||st.phase==='judging')&&!st.requestId&&!st.checkId))cmNfSet({phase:(st.phase==='judging'||st.phase==='transcribing')&&st.transcript?'confirm':'ask'});
  cmSetPhase('feedback');
  const box=el('div',{class:'feedback cm-nf',role:'status'});
  box.append(el('strong',{text:'[[正解|せいかい]]！「どれでもない」だね。'}));
@@ -1286,7 +1290,7 @@ function cmNfHeard(q,outs){
    check:{correct:true,heard:shown,comment:'その[[通|とお]]り！'}});
   drawQuestion();return;
  }
- const id=cmUuid();
+ const id=cmUuid();cmNfLive.add(id);
  cmNfSet({phase:'confirm',requestId:null,error:'',transcript,display:'',alternatives,confirmRead:false,checkId:id,check:null,displayRequestId:id});
  drawQuestion();
  const value={action:'none_followup_check',request_id:id,writer:cm.writer,...cmNfQuestionInfo(q),transcript,alternatives};
@@ -1319,7 +1323,7 @@ function cmNfFinish(){
 }
 // 依頼を送る。ほかの送信と重なって上書きされることがあるので、返事が来るまで同じ依頼を送り直す。
 function cmNfPost(phase,value,fallbackPhase){
- const id=cmUuid();
+ const id=cmUuid();cmNfLive.add(id);
  cmNfSet({phase,requestId:id});
  const body={...value,request_id:id,writer:cm.writer};
  post('streamlit:setComponentValue',{dataType:'json',value:body});
@@ -1600,6 +1604,15 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     old = 'profile_id:cm.profile,medal_attempt_ids:cmPendingMedals()'
     assert frontend.count(old) == 1
     frontend = frontend.replace(old, 'profile_id:cm.profile,revision:cm.revision??null,medal_attempt_ids:cmPendingMedals()', 1)
+    # 受け渡し口は1つで、後から送った依頼が前の保存を上書きして消してしまう。
+    # 声の質問などの依頼にも、まだ届いていない保存を（2.5秒に1回まで）載せて送る。
+    old = "function post(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*')}"
+    assert frontend.count(old) == 1
+    frontend = frontend.replace(old, "let cmPiggyAt=0;function post(type,extra={}){const v=extra&&extra.value;if(type==='streamlit:setComponentValue'&&v&&typeof v==='object'&&v.action&&v.action!=='hello'&&!v.save&&pending&&ackedSeq<pending.seq&&!conflictLocked&&Date.now()-cmPiggyAt>=2500){cmPiggyAt=Date.now();extra={...extra,value:{...v,save:pending}}}window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*')}", 1)
+    # 届かなかっただけのときに待ち時間が数分まで延びないよう、上限を15秒にする。
+    old = 'Math.min(cmBackoff*2,300000)'
+    assert frontend.count(old) == 2
+    frontend = frontend.replace(old, 'Math.min(cmBackoff*2,15000)')
     frontend = frontend.replace('function feedbackNarration(q,r){', 'const cmBeginnerPairs={"vocab-e009cb5aaf240446": ["好き", "楽しい、また会いたいと思うこと", "きらい", "いやだな、遠ざけたいなと思うこと"], "vocab-ee8d2353d391c7b5": ["嫌い", "いやだな、遠ざけたいなと思うこと", "すき", "楽しい、また会いたいと思うこと"], "vocab-8030d9aa725f0e26": ["得意", "上手にできること", "ふとくい", "するのが難しく、うまくできないこと"], "vocab-9dde6974992fb6e2": ["不得意", "するのが難しく、うまくできないこと", "とくい", "上手にできること"], "vocab-8cafa85b855b4d16": ["安全", "けがなどの心配が少ないこと", "きけん", "けがなどが起きるおそれがあること"], "vocab-bde25c4dc0f11f8f": ["危険", "けがなどが起きるおそれがあること", "あんぜん", "けがなどの心配が少ないこと"], "vocab-9a66d11a458d15bb": ["親切", "困っている人を思いやって助けること", "ふしんせつ", "困っている人への思いやりが足りないこと"], "vocab-a9518e10a7939140": ["不親切", "困っている人への思いやりが足りないこと", "しんせつ", "困っている人を思いやって助けること"], "vocab-5a7cd7837249a5c2": ["丁寧", "細かいところまで気を配ること", "ざつ", "細かいところに気を配らずにすること"], "vocab-f7255e7c13b3f8ed": ["雑", "細かいところに気を配らずにすること", "ていねい", "細かいところまで気を配ること"], "vocab-8245f4f55c6840a9": ["正直", "本当のことを言い、ごまかさないこと", "ふしょうじき", "うそをついたり、ごまかしたりすること"], "vocab-31191e5910bdd619": ["不正直", "うそをついたり、ごまかしたりすること", "しょうじき", "本当のことを言い、ごまかさないこと"], "vocab-7acee76eaae89712": ["真面目", "やるべきことにしっかり取り組むこと", "ふまじめ", "やるべきことにきちんと取り組まないこと"], "vocab-830034345a8f7867": ["不真面目", "やるべきことにきちんと取り組まないこと", "まじめ", "やるべきことにしっかり取り組むこと"], "vocab-f788bb1c86f3cbed": ["出発", "目的の場所に向かって出かけること", "とうちゃく", "目的の場所に着くこと"], "vocab-6f731d34344c0e9c": ["到着", "目的の場所に着くこと", "しゅっぱつ", "目的の場所に向かって出かけること"], "vocab-ad2b3d986c743c51": ["開始", "物事を始めること", "しゅうりょう", "していたことを終えること"], "vocab-0414a460e5fe41e6": ["終了", "していたことを終えること", "かいし", "物事を始めること"], "vocab-a1bbf0a5a8aa1069": ["成功", "やろうとしたことがうまくいくこと", "しっぱい", "やろうとしたことがうまくいかないこと"], "vocab-8a4aed5ce41de638": ["失敗", "やろうとしたことがうまくいかないこと", "せいこう", "やろうとしたことがうまくいくこと"], "vocab-9679d333e664be5b": ["勝利", "試合などで勝つこと", "はいぼく", "試合などで負けること"], "vocab-97fea953018c4ff6": ["敗北", "試合などで負けること", "しょうり", "試合などで勝つこと"], "vocab-7c515477e45705f0": ["賛成", "人の考えに自分もそう思うと言うこと", "はんたい", "人の考えに自分はそう思わないと言うこと"], "vocab-89d7e426f39e683c": ["反対", "人の考えに自分はそう思わないと言うこと", "さんせい", "人の考えに自分もそう思うと言うこと"], "vocab-ad5e0ca36379cf8f": ["安心", "心配がなくなり、ほっとすること", "しんぱい", "大丈夫かなと気にかけること"], "vocab-e9280ca8660bac87": ["心配", "大丈夫かなと気にかけること", "あんしん", "心配がなくなり、ほっとすること"], "vocab-ff0498905aa363b5": ["覚える", "見たり聞いたりしたことを頭に入れること", "忘れる", "覚えていたことを思い出せなくなること"], "vocab-f4c65523cc1e5096": ["忘れる", "覚えていたことを思い出せなくなること", "覚える", "見たり聞いたりしたことを頭に入れること"], "vocab-dab5beaa5dcb8bec": ["許可", "してもいいと認めること", "きんし", "してはいけないと決めること"], "vocab-bd6116484ab05dde": ["禁止", "してはいけないと決めること", "きょか", "してもいいと認めること"], "vocab-80b114b9cf23ccf5": ["全体", "ひとまとまりのものの全部", "ぶぶん", "ひとまとまりのもののうちの一部"], "vocab-dddd0b23feaede81": ["部分", "ひとまとまりのもののうちの一部", "ぜんたい", "ひとまとまりのものの全部"], "vocab-bd08f9d290df74d3": ["理想", "こうなったらいいなと思う姿", "げんじつ", "実際に起きていることや今の様子"], "vocab-8f7e55cb8be73c04": ["現実", "実際に起きていることや今の様子", "りそう", "こうなったらいいなと思う姿"], "opposite-extra-de725cf9eb5d8e": ["本番", "練習したことを試合や舞台で実際にすること", "れんしゅう", "上手になるために繰り返しやってみること"], "opposite-extra-edbcbc39958c42": ["練習", "上手になるために繰り返しやってみること", "ほんばん", "練習したことを試合や舞台で実際にすること"], "opposite-extra-2ef120bc39887a": ["希望", "こうなってほしいと先を楽しみに思うこと", "ぜつぼう", "願いがかなう見込みがないと感じること"], "opposite-extra-5cd32d58362a7a": ["絶望", "願いがかなう見込みがないと感じること", "きぼう", "こうなってほしいと先を楽しみに思うこと"], "opposite-extra-79092322e0189d": ["期待", "よいことが起きそうだと楽しみに待つこと", "しつぼう", "楽しみにしていたことがかなわず、がっかりすること"], "opposite-extra-ac4d4cdef147ca": ["失望", "楽しみにしていたことがかなわず、がっかりすること", "きたい", "よいことが起きそうだと楽しみに待つこと"], "opposite-extra-78445d8984d252": ["本物", "本当にそのものだといえるもの", "にせもの", "本物に似せて作ったもの"], "opposite-extra-52e5c1cf975006": ["偽物", "本物に似せて作ったもの", "ほんもの", "本当にそのものだといえるもの"], "opposite-extra-feba5246608585": ["現実の話", "実際に起きたことの話", "くうそうのはなし", "頭の中で思い描いたことの話"], "opposite-extra-7978b6d25e2345": ["空想の話", "頭の中で思い描いたことの話", "げんじつのはなし", "実際に起きたことの話"], "opposite-extra-fc6ed645530024": ["質問", "知りたいことをたずねること", "かいとう", "たずねられたことに答えること"], "opposite-extra-7cadaeb0f4b6f0": ["回答", "たずねられたことに答えること", "しつもん", "知りたいことをたずねること"], "opposite-extra-516ce76c3e5537": ["合格", "試験などで決められた基準に達して通ること", "ふごうかく", "試験などで決められた基準に届かず通らないこと"], "opposite-extra-ed55045d1557d5": ["不合格", "試験などで決められた基準に届かず通らないこと", "ごうかく", "試験などで決められた基準に達して通ること"], "opposite-extra-d91e75a69bee18": ["参加", "活動の仲間に加わること", "ふさんか", "その活動に加わらないこと"], "opposite-extra-54b3a16a679361": ["不参加", "その活動に加わらないこと", "さんか", "活動の仲間に加わること"], "opposite-extra-0292362814b6fa": ["出席", "授業や集まりに出ること", "けっせき", "授業や集まりを休むこと"], "opposite-extra-ea4b050e6f0b17": ["欠席", "授業や集まりを休むこと", "しゅっせき", "授業や集まりに出ること"], "opposite-extra-3ab9ea723fbc64": ["賛成する", "ほかの人の考えに自分もそう思うと伝えること", "はんたいする", "ほかの人の考えに自分はそう思わないと伝えること"], "opposite-extra-21ce8774b9d5a9": ["反対する", "ほかの人の考えに自分はそう思わないと伝えること", "さんせいする", "ほかの人の考えに自分もそう思うと伝えること"], "opposite-extra-a08ce8d83ff05e": ["必要", "ある目的のために、なくてはならないこと", "ふよう", "その目的のためには、なくてもよいこと"], "opposite-extra-0c5319b99a5065": ["不要", "その目的のためには、なくてもよいこと", "ひつよう", "ある目的のために、なくてはならないこと"], "opposite-extra-43cef6910748c4": ["可能", "することができること", "ふかのう", "することができないこと"], "opposite-extra-119f1a2e173897": ["不可能", "することができないこと", "かのう", "することができること"], "opposite-extra-86ba4e1f280a23": ["公開する", "広くみんなが見られるようにすること", "ひこうかいにする", "みんなには見せないようにすること"], "opposite-extra-28c483f648559e": ["非公開にする", "みんなには見せないようにすること", "こうかいする", "広くみんなが見られるようにすること"], "opposite-extra-c478503749c527": ["優先", "ほかのことより先にすること", "あとまわし", "今はせず、あとですること"], "opposite-extra-4ee5ec010011b0": ["後回し", "今はせず、あとですること", "ゆうせん", "ほかのことより先にすること"], "opposite-extra-00b3ddab8e7c2b": ["延長", "時間や長さをもとより延ばすこと", "たんしゅく", "時間や長さをもとより短くすること"], "opposite-extra-6fe877b347d2aa": ["短縮", "時間や長さをもとより短くすること", "えんちょう", "時間や長さをもとより延ばすこと"], "opposite-extra-a571c16f1c122e": ["節約", "お金や物をむだにしないで使うこと", "むだづかい", "お金や物を必要以上に使ってしまうこと"], "opposite-extra-e9727f5aa98e01": ["むだづかい", "お金や物を必要以上に使ってしまうこと", "せつやく", "お金や物をむだにしないで使うこと"], "opposite-extra-522b0b625525da": ["収入", "自分のところに入ってくるお金", "ししゅつ", "支払いなどで出ていくお金"], "opposite-extra-78a072d1d89127": ["支出", "支払いなどで出ていくお金", "しゅうにゅう", "自分のところに入ってくるお金"], "opposite-extra-b18d4a5b165825": ["協力", "力を合わせて一緒に取り組むこと", "たいりつ", "考えや立場がぶつかり合うこと"], "opposite-extra-06ce7c91fc3657": ["対立", "考えや立場がぶつかり合うこと", "きょうりょく", "力を合わせて一緒に取り組むこと"], "opposite-extra-c60a930eaca7c0": ["一致する", "二つの考えや答えが同じになること", "くいちがう", "二つの考えや答えが合わないこと"], "opposite-extra-9cf31fb83c57a5": ["食い違う", "二つの考えや答えが合わないこと", "いっちする", "二つの考えや答えが同じになること"], "opposite-extra-f993998a97e9d8": ["主役", "お話や劇の中心になる役", "わきやく", "主役を支えてお話を進める役"], "opposite-extra-2623328d440e9d": ["脇役", "主役を支えてお話を進める役", "しゅやく", "お話や劇の中心になる役"], "opposite-extra-992f3921bfd674": ["内緒にする", "人に知らせず秘密にしておくこと", "うちあける", "秘密にしていたことを人に話すこと"], "opposite-extra-3fd906850ae3ac": ["打ち明ける", "秘密にしていたことを人に話すこと", "ないしょにする", "人に知らせず秘密にしておくこと"], "opposite-extra-690d9dfc8363e5": ["応援する", "がんばっている人に声や力を届けること", "じゃまする", "人がしようとしていることをやりにくくすること"], "opposite-extra-49309f56c19380": ["じゃまする", "人がしようとしていることをやりにくくすること", "おうえんする", "がんばっている人に声や力を届けること"], "opposite-extra-5cb77960b21a21": ["得", "自分にとって役に立つものや利益が得られること", "そん", "お金や物を失うなど、自分にとって不利になること"], "opposite-extra-be94f2be17f855": ["損", "お金や物を失うなど、自分にとって不利になること", "とく", "自分にとって役に立つものや利益が得られること"], "exam-opposite-beginner-01": ["取り出す", "中にあるものを外へ出すこと", "しまう", "使ったものを決めた場所に入れること"], "exam-opposite-beginner-02": ["浮かぶ", "水の上に出ていること", "しずむ", "水の中を下へ動いていくこと"], "exam-opposite-beginner-03": ["転ぶ", "体の支えを失って地面に倒れること", "おきあがる", "倒れた姿勢から体を起こすこと"], "exam-opposite-beginner-04": ["足す", "数を合わせて増やすこと", "ひく", "ある数から別の数を取り去ること"], "exam-opposite-beginner-05": ["紙を折る", "紙を曲げて一方をもう一方に重ねること", "ひろげる", "折った紙を開いてもとの形にすること"], "exam-opposite-beginner-06": ["点灯", "明かりをつけること", "しょうとう", "明かりを消すこと"], "exam-opposite-beginner-07": ["帽子をかぶる", "帽子を頭につけること", "脱ぐ", "身につけていたものを体から外すこと"], "exam-opposite-beginner-08": ["靴を履く", "足を靴の中に入れること", "脱ぐ", "足を靴から出すこと"], "exam-opposite-beginner-09": ["ぴったり合う", "形や位置がちょうど合うこと", "ずれる", "合っていた位置から少し動くこと"], "exam-opposite-beginner-10": ["乾く", "水分がなくなること", "濡れる", "水などがついてしめること"]};\nconst cmChoiceMeanings={"気に入っている": "好きだと感じていること", "苦手に感じる": "うまくできそうにないと思うこと", "上手な": "うまくできる様子", "上手ではない": "まだうまくできない様子", "危なくない": "けがなどの心配が少ないこと", "あぶない": "けがなどが起きるかもしれないこと", "思いやりがある": "相手の気持ちを考えられること", "思いやりが足りない": "相手の気持ちを十分に考えていないこと", "念入りな": "細かいところまで気を配った様子", "大ざっぱな": "細かいところまでは気にしない様子", "うそをつかない": "本当のことを言うこと", "うそやごまかしがある": "本当と違うことを言ったり隠したりすること", "一生懸命な": "力いっぱい取り組む様子", "いいかげんな": "するべきことをきちんとしない様子", "しゅったつ": "目的地に向けて出かけること", "とうたつ": "目指したところまでたどり着くこと", "始めること": "新しく何かに取りかかること", "終えること": "続けていたことを済ませること", "うまくいくこと": "思ったとおりにできること", "うまくいかないこと": "思ったとおりにできないこと", "かち": "勝負で相手に勝つこと", "まけ": "勝負で相手に負けること", "どうい": "相手と同じ考えだと認めること", "いぎ": "それには賛成できないという考え", "ほっとすること": "心配が消えて気持ちが楽になること", "気が借り": "何かが気になって心配なこと", "記憶する": "頭に入れて覚えておくこと", "思い出せなくなる": "覚えたことが頭に浮かばなくなること", "認めること": "ここでは、してもよいと言うこと", "してはいけないこと": "することを止められていること", "すべて": "ひとつも残さず全部", "いちぶ": "全部のうちのひとところ", "望ましい姿": "こうなるとよいと思う様子", "実際の状態": "今、本当にそうなっている様子", "開ける": "閉じていたものを開くこと", "閉める": "開いていたものを閉じること", "はいる": "外から中へ移ること", "ほどく": "結んでいたものをゆるめて離すこと", "たつ": "足で体を支えて起き上がること", "すわる": "いすなどにおしりをつけること", "起きる": "眠りから目を覚ますこと", "ねむる": "目を閉じて眠りにつくこと", "すすむ": "前のほうへ動くこと", "もどる": "もとの場所へ帰ること", "うけとる": "相手が渡すものを手にすること", "わたす": "自分の持つものを相手に届けること", "とおい": "場所と場所の間が大きく離れていること", "あかるい": "光がたくさんあってよく見えること", "つめたい": "触るとひんやりすること", "あたたかい": "ほどよく熱があって心地よいこと", "すずしい": "少しひんやりして気持ちよいこと", "かたい": "力を加えても形が変わりにくいこと", "ひこうかい": "みんなには見せないこと", "ゆうこう": "ここでは、役に立つ働きがあること", "きゅうけい": "途中で少し休むこと", "けんがく": "実際に見て学ぶこと", "ねがい": "こうなってほしいという気持ち", "もくひょう": "目指していること", "よそう": "これからどうなるか考えること", "けいかく": "これから何をどうするか決めること", "みほん": "形や作り方を示すための例", "たからもの": "とても大切にしているもの", "みじかいはなし": "すぐに終わる長さの話", "まえのはなし": "前にあったことについての話", "そうだん": "困ったことなどを人と話し合うこと", "せつめい": "相手にわかるように伝えること", "まんてん": "取れる点を全部取ること", "さいてん": "答えを調べて点をつけること", "しゅうごう": "何人かが一か所に集まること", "こうたい": "ほかの人と役目を入れ替わること", "そうたい": "決まった時刻より早く帰ること", "へんじ": "呼ばれたり聞かれたりしたときに答えること", "そうだんする": "どうしたらよいか人と話し合うこと", "せつめいする": "相手にわかるように話すこと", "べんり": "手間が少なく使いやすいこと", "たいせつ": "大事にしたいこと", "かんたん": "難しくなく、すぐにできること", "あんないする": "行き方や場所を教えること", "どうじ": "同じ時にすること", "じゅんび": "始める前に必要なものをそろえること", "へんこう": "決まっていたものを変えること", "けってい": "どうするかをはっきり決めること", "かいもの": "お店などでお金を払って物を手に入れること", "ちょきん": "お金を使わずためておくこと", "ざんだか": "使ったあとに残っているお金", "れんらく": "必要な知らせを相手に伝えること", "たずねる": "知りたいことを人に聞くこと", "たしかめる": "本当にそうか調べること", "かんきゃく": "劇や試合などを見ている人", "さくしゃ": "お話や作品を作った人", "かきうつす": "見た文字を別の紙などにそのまま書くこと", "しらべる": "よく見たり資料を読んだりして知ること", "けんがくする": "実際の様子を見て学ぶこと", "きゅうけいする": "作業の途中で少し休むこと", "おつり": "払ったお金が値段より多いときに返してもらうお金", "値段": "物を買うときに払うお金の額", "並べる": "ものを順に置くこと", "探す": "見つけたいものがどこにあるか調べること", "ながれる": "水などが続けて動いていくこと", "こぼれる": "水などが入れ物から外へ出ること", "しゃがむ": "ひざを曲げて体を低くすること", "とびあがる": "地面をけって体を上に浮かせること", "かぞえる": "いくつあるか順に調べること", "わける": "ひとまとまりのものをいくつかに分けること", "かさねる": "あるものの上にほかのものを置くこと", "ちぎる": "手で引っぱって小さく切り離すこと", "せつでん": "使う電気を少なくすること", "ていでん": "電気が届かなくなること", "まとう": "衣服などを身につけること", "触る": "手などをものに当てること", "結ぶ": "ひもなどをからませて留めること", "重なる": "ものが上と下に重なっていること", "揃う": "位置や形が同じになること", "かわす": "ぶつからないように身をよけること", "こする": "ものに触れながら何度も動かすこと", "きらい": "いやだな、遠ざけたいなと思うこと", "好き": "楽しい、また会いたいと思うこと", "すき": "楽しい、また会いたいと思うこと", "嫌い": "いやだな、遠ざけたいなと思うこと", "ふとくい": "するのが難しく、うまくできないこと", "得意": "上手にできること", "とくい": "上手にできること", "不得意": "するのが難しく、うまくできないこと", "きけん": "けがなどが起きるおそれがあること", "安全": "けがなどの心配が少ないこと", "あんぜん": "けがなどの心配が少ないこと", "危険": "けがなどが起きるおそれがあること", "ふしんせつ": "困っている人への思いやりが足りないこと", "親切": "困っている人を思いやって助けること", "しんせつ": "困っている人を思いやって助けること", "不親切": "困っている人への思いやりが足りないこと", "ざつ": "細かいところに気を配らずにすること", "丁寧": "細かいところまで気を配ること", "ていねい": "細かいところまで気を配ること", "雑": "細かいところに気を配らずにすること", "ふしょうじき": "うそをついたり、ごまかしたりすること", "正直": "本当のことを言い、ごまかさないこと", "しょうじき": "本当のことを言い、ごまかさないこと", "不正直": "うそをついたり、ごまかしたりすること", "ふまじめ": "やるべきことにきちんと取り組まないこと", "真面目": "やるべきことにしっかり取り組むこと", "まじめ": "やるべきことにしっかり取り組むこと", "不真面目": "やるべきことにきちんと取り組まないこと", "とうちゃく": "目的の場所に着くこと", "出発": "目的の場所に向かって出かけること", "しゅっぱつ": "目的の場所に向かって出かけること", "到着": "目的の場所に着くこと", "しゅうりょう": "していたことを終えること", "開始": "物事を始めること", "かいし": "物事を始めること", "終了": "していたことを終えること", "しっぱい": "やろうとしたことがうまくいかないこと", "成功": "やろうとしたことがうまくいくこと", "せいこう": "やろうとしたことがうまくいくこと", "失敗": "やろうとしたことがうまくいかないこと", "はいぼく": "試合などで負けること", "勝利": "試合などで勝つこと", "しょうり": "試合などで勝つこと", "敗北": "試合などで負けること", "はんたい": "人の考えに自分はそう思わないと言うこと", "賛成": "人の考えに自分もそう思うと言うこと", "さんせい": "人の考えに自分もそう思うと言うこと", "反対": "人の考えに自分はそう思わないと言うこと", "しんぱい": "大丈夫かなと気にかけること", "安心": "心配がなくなり、ほっとすること", "あんしん": "心配がなくなり、ほっとすること", "心配": "大丈夫かなと気にかけること", "忘れる": "覚えていたことを思い出せなくなること", "覚える": "見たり聞いたりしたことを頭に入れること", "きんし": "してはいけないと決めること", "許可": "してもいいと認めること", "きょか": "してもいいと認めること", "禁止": "してはいけないと決めること", "ぶぶん": "ひとまとまりのもののうちの一部", "全体": "ひとまとまりのものの全部", "ぜんたい": "ひとまとまりのものの全部", "部分": "ひとまとまりのもののうちの一部", "げんじつ": "実際に起きていることや今の様子", "理想": "こうなったらいいなと思う姿", "りそう": "こうなったらいいなと思う姿", "現実": "実際に起きていることや今の様子", "れんしゅう": "上手になるために繰り返しやってみること", "本番": "練習したことを試合や舞台で実際にすること", "ほんばん": "練習したことを試合や舞台で実際にすること", "練習": "上手になるために繰り返しやってみること", "ぜつぼう": "願いがかなう見込みがないと感じること", "希望": "こうなってほしいと先を楽しみに思うこと", "きぼう": "こうなってほしいと先を楽しみに思うこと", "絶望": "願いがかなう見込みがないと感じること", "しつぼう": "楽しみにしていたことがかなわず、がっかりすること", "期待": "よいことが起きそうだと楽しみに待つこと", "きたい": "よいことが起きそうだと楽しみに待つこと", "失望": "楽しみにしていたことがかなわず、がっかりすること", "にせもの": "本物に似せて作ったもの", "本物": "本当にそのものだといえるもの", "ほんもの": "本当にそのものだといえるもの", "偽物": "本物に似せて作ったもの", "くうそうのはなし": "頭の中で思い描いたことの話", "現実の話": "実際に起きたことの話", "げんじつのはなし": "実際に起きたことの話", "空想の話": "頭の中で思い描いたことの話", "かいとう": "たずねられたことに答えること", "質問": "知りたいことをたずねること", "しつもん": "知りたいことをたずねること", "回答": "たずねられたことに答えること", "ふごうかく": "試験などで決められた基準に届かず通らないこと", "合格": "試験などで決められた基準に達して通ること", "ごうかく": "試験などで決められた基準に達して通ること", "不合格": "試験などで決められた基準に届かず通らないこと", "ふさんか": "その活動に加わらないこと", "参加": "活動の仲間に加わること", "さんか": "活動の仲間に加わること", "不参加": "その活動に加わらないこと", "けっせき": "授業や集まりを休むこと", "出席": "授業や集まりに出ること", "しゅっせき": "授業や集まりに出ること", "欠席": "授業や集まりを休むこと", "はんたいする": "ほかの人の考えに自分はそう思わないと伝えること", "賛成する": "ほかの人の考えに自分もそう思うと伝えること", "さんせいする": "ほかの人の考えに自分もそう思うと伝えること", "反対する": "ほかの人の考えに自分はそう思わないと伝えること", "ふよう": "その目的のためには、なくてもよいこと", "必要": "ある目的のために、なくてはならないこと", "ひつよう": "ある目的のために、なくてはならないこと", "不要": "その目的のためには、なくてもよいこと", "ふかのう": "することができないこと", "可能": "することができること", "かのう": "することができること", "不可能": "することができないこと", "ひこうかいにする": "みんなには見せないようにすること", "公開する": "広くみんなが見られるようにすること", "こうかいする": "広くみんなが見られるようにすること", "非公開にする": "みんなには見せないようにすること", "あとまわし": "今はせず、あとですること", "優先": "ほかのことより先にすること", "ゆうせん": "ほかのことより先にすること", "後回し": "今はせず、あとですること", "たんしゅく": "時間や長さをもとより短くすること", "延長": "時間や長さをもとより延ばすこと", "えんちょう": "時間や長さをもとより延ばすこと", "短縮": "時間や長さをもとより短くすること", "むだづかい": "お金や物を必要以上に使ってしまうこと", "節約": "お金や物をむだにしないで使うこと", "せつやく": "お金や物をむだにしないで使うこと", "ししゅつ": "支払いなどで出ていくお金", "収入": "自分のところに入ってくるお金", "しゅうにゅう": "自分のところに入ってくるお金", "支出": "支払いなどで出ていくお金", "たいりつ": "考えや立場がぶつかり合うこと", "協力": "力を合わせて一緒に取り組むこと", "きょうりょく": "力を合わせて一緒に取り組むこと", "対立": "考えや立場がぶつかり合うこと", "くいちがう": "二つの考えや答えが合わないこと", "一致する": "二つの考えや答えが同じになること", "いっちする": "二つの考えや答えが同じになること", "食い違う": "二つの考えや答えが合わないこと", "わきやく": "主役を支えてお話を進める役", "主役": "お話や劇の中心になる役", "しゅやく": "お話や劇の中心になる役", "脇役": "主役を支えてお話を進める役", "うちあける": "秘密にしていたことを人に話すこと", "内緒にする": "人に知らせず秘密にしておくこと", "ないしょにする": "人に知らせず秘密にしておくこと", "打ち明ける": "秘密にしていたことを人に話すこと", "じゃまする": "人がしようとしていることをやりにくくすること", "応援する": "がんばっている人に声や力を届けること", "おうえんする": "がんばっている人に声や力を届けること", "そん": "お金や物を失うなど、自分にとって不利になること", "得": "自分にとって役に立つものや利益が得られること", "とく": "自分にとって役に立つものや利益が得られること", "損": "お金や物を失うなど、自分にとって不利になること", "しまう": "使ったものを決めた場所に入れること", "取り出す": "中にあるものを外へ出すこと", "しずむ": "水の中を下へ動いていくこと", "浮かぶ": "水の上に出ていること", "おきあがる": "倒れた姿勢から体を起こすこと", "転ぶ": "体の支えを失って地面に倒れること", "ひく": "ある数から別の数を取り去ること", "足す": "数を合わせて増やすこと", "ひろげる": "折った紙を開いてもとの形にすること", "紙を折る": "紙を曲げて一方をもう一方に重ねること", "しょうとう": "明かりを消すこと", "点灯": "明かりをつけること", "脱ぐ": "身につけていたものを体から外すこと", "帽子をかぶる": "帽子を頭につけること", "靴を履く": "足を靴の中に入れること", "ずれる": "合っていた位置から少し動くこと", "ぴったり合う": "形や位置がちょうど合うこと", "濡れる": "水などがついてしめること", "乾く": "水分がなくなること"};\nlet cmMeaningRun=0;\nfunction cmMeaningParts(q,r){\n const [word,definition,answer,meaning]=cmBeginnerPairs[q.id];\n const parts=[r.correct?\'正解！\':\'不正解。\',word+\'は、\'+definition+\'。\',\'反対の言葉は、\'+answer+\'。\'+answer+\'は、\'+meaning+\'。\'];\n if(!r.correct && r.answer && r.answer!==\'わからない\'){\n  const choice=cmNaturalSpeech(r.answer,q);\n  if(cmChoiceMeanings[choice])parts.push(\'選んだ言葉、\'+(choice===\'気が借り\'?\'気がかり\':choice)+\'は、\'+cmChoiceMeanings[choice]+\'。\');\n }\n return parts;\n}\nfunction cmPrepareMeanings(q,r,next){\n next.disabled=true;\n next.dataset.meaningNext=q.id;\n cmReadMeanings(q,r);\n}\nfunction cmReadMeanings(q,r){\n const next=root.querySelector(\'[data-meaning-next]\');\n if(!next||next.dataset.meaningNext!==q.id)return;\n const run=++cmMeaningRun;\n next.disabled=true;\n const current=()=>run===cmMeaningRun&&next.isConnected;\n const retry=()=>{\n  if(!current()||next.parentElement.querySelector(\'[data-meaning-retry]\'))return;\n  const button=btn(speechConfig().volume?\'解説をもう一度聞く\':\'音量を上げて解説を聞く\',()=>{\n   button.remove();\n   if(!speechConfig().volume)setSpeechVolume(.7);\n   cmReadMeanings(q,r);\n  },\'ghost\');\n  button.dataset.meaningRetry=\'\';\n  next.before(button);\n };\n if(!speechConfig().volume){retry();return}\n speak(cmMeaningParts(q,r),{required:true,immediate:true,onEnd(){if(current()){next.disabled=false;next.title=\'\'}},onFailure:retry,onCancel:retry});\n}\n\nfunction feedbackNarration(q,r){', 1)
     frontend = frontend.replace('function speakFeedback(q,r){', 'function speakFeedback(q,r){\n if(cmBeginnerPairs[q.id]){cmReadMeanings(q,r);return}', 1)
     frontend = frontend.replace('if(autoRead)speakFeedback(q,r)}', 'if(cmBeginnerPairs[q.id]){cmPrepareMeanings(q,r,next)}else if(autoRead)speakFeedback(q,r)}', 1)
@@ -2744,6 +2757,64 @@ def main():
         st.session_state['cm_frontend_digest']=digest
     event=board(**args,ack=st.session_state.get('ack'),key='chocomana_board_'+digest,default=None)
     if not isinstance(event,dict):return
+    def _cm_save(event):
+        # 学習記録の保存（画面からの保存依頼1件を処理する）。処理したら True。
+        if not context or not isinstance(event,dict):return False
+        seq=event.get('seq')
+        if type(seq) is not int or seq<=st.session_state.get('processed_seq',0):return False
+        profile=context['profile_id'];state=event.get('state');ack={'seq':seq,'profile_id':profile,'ok':False,'integration_ok':False}
+        try:
+            state=validate_state(state)
+            # 画面が送ってきた版を優先する（古い画面の内容で新しい記録を上書きしないため）。
+            if 'revision' in event:
+                expected=event.get('revision')
+                if expected is not None and (type(expected) is not int or expected<1):raise ValueError('保存の版が正しくありません。')
+                # 返事待ちのあいだに同じ画面が次を送った場合だけ、このサーバー側セッション自身が続けて保存した版として許す。
+                chain=st.session_state.get('cm_rev_chain') or []
+                if expected!=st.session_state['revision'] and chain and chain[-1]==st.session_state['revision'] and expected in chain:
+                    expected=st.session_state['revision']
+            else:
+                expected=st.session_state['revision']
+            if not context['linked']:
+                ack.update(ok=True,local_only=True,message='端末内に保存（連携未接続）')
+            else:
+                if event.get('device')!=st.session_state['cm_device'] or event.get('profile_id')!=profile:raise PermissionError('学習者を確認できません。')
+                audio = event.get('kotoba_audio')
+                if isinstance(audio,dict) and (audio.get('nonce'), audio.get('status')) != st.session_state.get('cm_kotoba_audio_written'):
+                    try:
+                        _boot_measure('first_question_audio_publish', lambda: cm_publish_kotoba_audio(st.session_state,client,profile,audio))
+                    except Exception:
+                        pass
+                try:
+                    if not catalog_ready(url,key,CONTENT_VERSION,secret('KOTOBA_APP_URL')):raise RuntimeError('catalogue preparation pending')
+                    revision,saved_ids=_boot_measure('learning_save',lambda:commit_events(client,profile,event['device'],event.get('writer'),state,expected,event.get('events',[]),event.get('active',False)))
+                    ack.update(ok=True,integration_ok=True,revision=revision,saved_event_ids=saved_ids)
+                    try:ack['saved_medals']=confirmed_medals(client,profile,event.get('medal_attempt_ids',[]))
+                    except Exception:ack['medal_receipt_pending']=True
+                except (SaveConflict,IntegrationBusy,PermissionError,ValueError):raise
+                except Exception:
+                    # New logging tables/RPC unavailable: retain original state saving,
+                    # keep the durable event outbox, and do not report integration success.
+                    if resolve_identity(client,event['device'])!=profile:raise PermissionError('学習者を確認できません。')
+                    revision=_boot_measure('state_save',lambda:save_state(client,profile,state,expected))
+                    ack.update(ok=True,revision=revision,message='履歴は保存済み。詳細ログは端末内で未送信です。')
+                st.session_state['revision']=ack['revision'];st.session_state['cloud_state']=state
+                if ack.get('revision') is not None:st.session_state['cm_rev_chain']=(st.session_state.get('cm_rev_chain') or [])[-20:]+[ack['revision']]
+        except SaveConflict as exc:
+            try:
+                latest,rev=_boot_measure('conflict_reload',lambda:load_state(client,profile))
+            except Exception:
+                ack.update(message='最新の記録を取得できません。端末内の未送信記録を保持しています。')
+            else:
+                st.session_state['revision']=rev;st.session_state['cm_rev_chain']=[rev]
+                st.session_state['cloud_state']=latest
+                ack.update(conflict=True,latest=latest,revision=rev,message=str(exc))
+        except IntegrationBusy as exc:ack.update(busy=True,message=str(exc))
+        except Exception:ack.update(message='保存を確認できません。端末内の未送信記録を保持しています。')
+        st.session_state['processed_seq']=seq;st.session_state['ack']=ack
+        return True
+    # 声の質問などの依頼にも、まだ届いていない保存を載せて送ってくる（受け渡し口が1つで、保存が上書きされて消えるのを防ぐ）。
+    piggy_saved=bool(not preview and isinstance(event.get('save'),dict) and event.get('action') and _cm_save(event['save']))
     if preview and event.get('action')=='hello':
         # 確認モード：学習者の確認も履歴の読み込みもせず、空の状態で1問だけ表示する。
         hello_id=event.get('hello_id')
@@ -2764,15 +2835,18 @@ def main():
                 or not isinstance(request_id,str)
                 or not re.fullmatch(r'[a-f0-9-]{36}',request_id)
                 or request_id==previous.get('request_id')):
+            if piggy_saved:st.rerun()
             return
         result=infer_spoken_choice(event,ai_key)
         st.session_state['voice_ai_result']={**result,'request_id':request_id}
         st.rerun()
+        if piggy_saved:st.rerun()
         return
     if event.get('action') in ('none_followup_transcribe','none_followup_display','none_followup_check','none_followup_judge'):
         request_id=event.get('request_id')
         previous=st.session_state.get('none_followup_result') or {}
         if not isinstance(request_id,str) or not re.fullmatch(r'[a-f0-9-]{36}',request_id) or request_id==previous.get('request_id'):
+            if piggy_saved:st.rerun()
             return
         if not context or event.get('writer')!=st.session_state.get('cm_writer'):
             result={'status':'rejected'}
@@ -2785,19 +2859,23 @@ def main():
                 fn={'none_followup_transcribe':none_followup_transcribe,'none_followup_display':none_followup_display_text,'none_followup_check':none_followup_check}.get(event.get('action'),none_followup_judge)
                 for old_id in [k for k,v in jobs.items() if v.done()]:jobs.pop(old_id,None)
                 jobs[request_id]=_cm_nf_executor().submit(fn,dict(event),ai_key)
+                if piggy_saved:st.rerun()
                 return
             if not job.done():
+                if piggy_saved:st.rerun()
                 return
             jobs.pop(request_id,None)
             try:result=job.result()
             except Exception:result={'status':'unavailable'}
         st.session_state['none_followup_result']={**result,'request_id':request_id}
         st.rerun()
+        if piggy_saved:st.rerun()
         return
     if event.get('action')=='voice_test_judge':
         request_id=event.get('request_id')
         previous=st.session_state.get('voice_test_result') or {}
         if not isinstance(request_id,str) or not re.fullmatch(r'[a-f0-9-]{36}',request_id) or request_id==previous.get('request_id'):
+            if piggy_saved:st.rerun()
             return
         # 受け付けられない理由は黙って捨てずに画面へ返し、原因調査の記録にも残す。
         reason='not_logged_in' if not context else 'writer_mismatch' if event.get('writer')!=st.session_state.get('cm_writer') else None
@@ -2808,6 +2886,7 @@ def main():
             except Exception:pass
             st.session_state['voice_test_result']={'status':'rejected','reason':reason,'request_id':request_id}
             st.rerun()
+            if piggy_saved:st.rerun()
             return
         result=voice_test_judge(event,ai_key)
         result={**result,'resend':event.get('resend') or 0}
@@ -2815,6 +2894,7 @@ def main():
         except Exception:pass
         st.session_state['voice_test_result']={**result,'request_id':request_id}
         st.rerun()
+        if piggy_saved:st.rerun()
         return
     if event.get('action')=='graduation_sync':
         if not event.get('request_id') or event.get('request_id')==st.session_state.get('cm_graduation_last_request'):return
@@ -2851,60 +2931,7 @@ def main():
         st.session_state['cm_context']={'identity_ready':True,'hello_id':hello_id,'linked':linked,'profile_id':profile if linked else local_id,'revision':revision,'initial':state,'need_anonymous':need_anon and not error,'integration_message':error or ('Supabase 接続済み' if linked else '端末内に保存（ちょこまな連携は未接続）')}
         st.session_state['cm_device']=device;st.session_state['cm_writer']=event['writer'];st.session_state['cloud_state']=state;st.session_state['revision']=revision;st.session_state['cm_rev_chain']=[revision] if revision is not None else [];st.session_state['processed_seq']=0;st.session_state['ack']=None
         st.rerun()
-    if not context:return
-    seq=event.get('seq')
-    if type(seq) is not int or seq<=st.session_state.get('processed_seq',0):return
-    profile=context['profile_id'];state=event.get('state');ack={'seq':seq,'profile_id':profile,'ok':False,'integration_ok':False}
-    try:
-        state=validate_state(state)
-        # 画面が送ってきた版を優先する（古い画面の内容で新しい記録を上書きしないため）。
-        if 'revision' in event:
-            expected=event.get('revision')
-            if expected is not None and (type(expected) is not int or expected<1):raise ValueError('保存の版が正しくありません。')
-            # 返事待ちのあいだに同じ画面が次を送った場合だけ、このサーバー側セッション自身が続けて保存した版として許す。
-            chain=st.session_state.get('cm_rev_chain') or []
-            if expected!=st.session_state['revision'] and chain and chain[-1]==st.session_state['revision'] and expected in chain:
-                expected=st.session_state['revision']
-        else:
-            expected=st.session_state['revision']
-        if not context['linked']:
-            ack.update(ok=True,local_only=True,message='端末内に保存（連携未接続）')
-        else:
-            if event.get('device')!=st.session_state['cm_device'] or event.get('profile_id')!=profile:raise PermissionError('学習者を確認できません。')
-            audio = event.get('kotoba_audio')
-            if isinstance(audio,dict) and (audio.get('nonce'), audio.get('status')) != st.session_state.get('cm_kotoba_audio_written'):
-                try:
-                    _boot_measure('first_question_audio_publish', lambda: cm_publish_kotoba_audio(st.session_state,client,profile,audio))
-                except Exception:
-                    pass
-            try:
-                if not catalog_ready(url,key,CONTENT_VERSION,secret('KOTOBA_APP_URL')):raise RuntimeError('catalogue preparation pending')
-                revision,saved_ids=_boot_measure('learning_save',lambda:commit_events(client,profile,event['device'],event.get('writer'),state,expected,event.get('events',[]),event.get('active',False)))
-                ack.update(ok=True,integration_ok=True,revision=revision,saved_event_ids=saved_ids)
-                try:ack['saved_medals']=confirmed_medals(client,profile,event.get('medal_attempt_ids',[]))
-                except Exception:ack['medal_receipt_pending']=True
-            except (SaveConflict,IntegrationBusy,PermissionError,ValueError):raise
-            except Exception:
-                # New logging tables/RPC unavailable: retain original state saving,
-                # keep the durable event outbox, and do not report integration success.
-                if resolve_identity(client,event['device'])!=profile:raise PermissionError('学習者を確認できません。')
-                revision=_boot_measure('state_save',lambda:save_state(client,profile,state,expected))
-                ack.update(ok=True,revision=revision,message='履歴は保存済み。詳細ログは端末内で未送信です。')
-            st.session_state['revision']=ack['revision'];st.session_state['cloud_state']=state
-            if ack.get('revision') is not None:st.session_state['cm_rev_chain']=(st.session_state.get('cm_rev_chain') or [])[-20:]+[ack['revision']]
-    except SaveConflict as exc:
-        try:
-            latest,rev=_boot_measure('conflict_reload',lambda:load_state(client,profile))
-        except Exception:
-            ack.update(message='最新の記録を取得できません。端末内の未送信記録を保持しています。')
-        else:
-            st.session_state['revision']=rev;st.session_state['cm_rev_chain']=[rev]
-            st.session_state['cloud_state']=latest
-            ack.update(conflict=True,latest=latest,revision=rev,message=str(exc))
-    except IntegrationBusy as exc:ack.update(busy=True,message=str(exc))
-    except Exception:ack.update(message='保存を確認できません。端末内の未送信記録を保持しています。')
-    st.session_state['processed_seq']=seq;st.session_state['ack']=ack
-    st.rerun()
+    if _cm_save(event):st.rerun()
 
 
 if __name__ == "__main__":
