@@ -2060,6 +2060,48 @@ def _boot_measure(stage,fn):
         rows.append({'id':str(uuid.uuid4()),'stage':stage,'duration_ms':round((_boot_time.perf_counter()-started)*1000,2),'ok':ok,'error_type':error_type,'error_code':error_code})
         del rows[:-100]
 
+def merge_states(latest, incoming):
+    """版が食い違ったときの画面の保存データの合成。いま学習している画面（incoming）の設定・途中データを使い、
+    回答履歴は両方を合わせ（重複を除いて日時順・最新1500件）、チャレンジ回数は大きい方を残す。"""
+    latest = latest if isinstance(latest, dict) else {}
+    merged = dict(latest); merged.update(incoming)
+    seen, rows = set(), []
+    for r in list(latest.get('records') or []) + list(incoming.get('records') or []):
+        k = json.dumps(r, ensure_ascii=False, sort_keys=True)
+        if k in seen: continue
+        seen.add(k); rows.append(r)
+    rows.sort(key=lambda r: str(r.get('date') or '') if isinstance(r, dict) else '')
+    merged['records'] = rows[-1500:]
+    counts = {}
+    for src in (latest.get('challengeCounts') or {}, incoming.get('challengeCounts') or {}):
+        if not isinstance(src, dict): continue
+        for kind, per in src.items():
+            if not isinstance(per, dict): continue
+            for level, c in per.items():
+                if not isinstance(c, dict): continue
+                cur = counts.setdefault(kind, {}).setdefault(level, {'started': 0, 'completed': 0, 'gold': 0})
+                for k in ('started', 'completed', 'gold'):
+                    v = c.get(k, 0)
+                    if type(v) is int and v > cur[k]: cur[k] = v
+    for per in counts.values():
+        for c in per.values():
+            c['completed'] = min(c['completed'], c['started']); c['gold'] = min(c['gold'], c['completed'])
+    merged['challengeCounts'] = counts
+    return validate_state(merged)
+
+
+def rebase_state(client, profile, state):
+    """学習の記録は保存済みで、画面の保存データの版だけが古かったとき、最新に合成して保存する。
+    子どもの画面は止めず、「最新の記録を読み込む」の確認も出さない。返り値は保存後の版。"""
+    for _ in range(3):
+        latest, rev = load_state(client, profile)
+        try:
+            return save_state(client, profile, merge_states(latest, state), rev)
+        except SaveConflict:
+            continue
+    return load_state(client, profile)[1]
+
+
 def commit_events(client,profile,device,writer,state,revision,events,active):
     if not isinstance(events,list) or len(events)>100:raise ValueError('イベントは100件以下で送信してください。')
     versions={e.get('content_version') for e in events if isinstance(e,dict)}-set(MENUS_BY_VERSION)
@@ -2076,9 +2118,12 @@ def commit_events(client,profile,device,writer,state,revision,events,active):
     canonical=normalize_events(events,profile,older)
     if resolve_identity(client,device)!=profile:raise PermissionError('学習者が切り替わりました。')
     try:
-        result=client.rpc('chokomana_commit_learning_events_v1',{'p_device_hash':device_hash(device),'p_writer_id':_uuid(writer),'p_expected_revision':revision,'p_state':state,'p_events':canonical,'p_active':bool(active)}).execute()
-        if result.data is None:raise ValueError('保存結果を確認できません。')
-        return int(result.data),[e['event_id'] for e in canonical]
+        # v2：学習の記録とメダルは、画面の保存データの版が古くても・別タブが学習中でも必ず保存する。
+        # 版が合わないときは画面の保存データだけ未更新（state_saved=False）で返る。
+        result=client.rpc('chokomana_commit_learning_events_v2',{'p_device_hash':device_hash(device),'p_writer_id':_uuid(writer),'p_expected_revision':revision,'p_state':state,'p_events':canonical,'p_active':bool(active)}).execute()
+        data=result.data
+        if not isinstance(data,dict) or data.get('revision') is None:raise ValueError('保存結果を確認できません。')
+        return int(data['revision']),[e['event_id'] for e in canonical],bool(data.get('state_saved')),bool(data.get('busy'))
     except Exception as exc:
         if getattr(exc,'code',None)=='40001' or 'state revision conflict' in str(exc):raise SaveConflict('別の画面で更新されました。最新の記録を読み込んでください。') from None
         if getattr(exc,'code',None)=='55P03' or 'another learning tab' in str(exc):raise IntegrationBusy('別のタブで学習中です。このタブの詳細ログは端末内で待機しています。') from None
@@ -2898,8 +2943,13 @@ def main():
                         pass
                 try:
                     if not catalog_ready(url,key,CONTENT_VERSION,secret('KOTOBA_APP_URL')):raise RuntimeError('catalogue preparation pending')
-                    revision,saved_ids=_boot_measure('learning_save',lambda:commit_events(client,profile,event['device'],event.get('writer'),state,expected,event.get('events',[]),event.get('active',False)))
+                    revision,saved_ids,state_saved,busy=_boot_measure('learning_save',lambda:commit_events(client,profile,event['device'],event.get('writer'),state,expected,event.get('events',[]),event.get('active',False)))
+                    if not state_saved:
+                        # 記録は保存済み。画面の保存データだけ最新と合成して保存し、版を画面に合わせる。
+                        revision=_boot_measure('state_rebase',lambda:rebase_state(client,profile,state))
+                        st.session_state['cm_rev_chain']=[]
                     ack.update(ok=True,integration_ok=True,revision=revision,saved_event_ids=saved_ids)
+                    if busy:ack['busy']=True
                     try:ack['saved_medals']=confirmed_medals(client,profile,event.get('medal_attempt_ids',[]))
                     except Exception:ack['medal_receipt_pending']=True
                 except (SaveConflict,IntegrationBusy,PermissionError,ValueError):raise
