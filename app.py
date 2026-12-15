@@ -1677,6 +1677,56 @@ function cmMatchSpokenAnswer(transcripts, choices, question){
 }
 '''
 
+# 学習の記録を、ことばのサーバー（Streamlit）を通さずにSupabaseのEdge Functionへ直接送る。
+# 子どもが終わってすぐ本体へ戻っても、ことばのサーバーとの通信が止まっても、本体の「今日やること」に反映させるため。
+# 送るのは端末内の未送信の記録だけで、画面の表示や操作には一切影響しない（裏で送るだけ）。
+# 同じ記録が両方の経路で届いても、DB側は同じIDの記録を二重に保存しない。
+KOTOBA_DIRECT_SAVE_JS = r"""
+const CM_DIRECT_URL='https://keewulninyoeylgflshb.supabase.co/functions/v1/kotoba-learning-commit';
+let cmDirectBusy=false,cmDirectAgain=false;
+async function cmDirectFlush(reason){
+ if(!cm.ready||!cm.linked||!cm.device||!cm.writer||!cm.profile)return;
+ if(cmDirectBusy){cmDirectAgain=true;return}
+ cmDirectBusy=true;
+ try{
+  for(let round=0;round<3;round++){
+   const events=(await cmBatch()).filter(e=>e&&e.profile_id===cm.profile);
+   if(!events.length)break;
+   const body=JSON.stringify({device:cm.device,writer:cm.writer,events});
+   const r=await fetch(CM_DIRECT_URL,{method:'POST',headers:{'content-type':'application/json'},body,keepalive:body.length<60000,credentials:'omit'});
+   const j=await r.json().catch(()=>null);
+   if(!r.ok||!j?.ok){cmDiag('direct_save_failed',{reason,status:r.status,error:String(j?.error||'').slice(0,40)});break}
+   await cmAckEvents(j.saved_event_ids||[]);cmDiag('direct_save',{reason,count:events.length});
+   if(events.length<100)break;
+  }
+ }catch(e){cmDiag('direct_save_failed',{reason,error:String(e?.name||'error').slice(0,40)})}
+ finally{cmDirectBusy=false;if(cmDirectAgain){cmDirectAgain=false;setTimeout(()=>cmDirectFlush(reason+'_again'),300)}}
+}
+// 終わった直後・画面を離れたとき・本体へ戻るときにすぐ送る。
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cmDirectFlush('hidden')});
+window.addEventListener('pagehide',()=>cmDirectFlush('pagehide'));
+// いつもの保存が20秒以上届いていない記録があれば、こちらの経路でも送る（学習中は通常は何もしない）。
+setInterval(()=>{
+ const scope=cm.ready?cmScope():null;if(!scope)return;
+ const oldest=cmQueueMemory.filter(r=>r.scope===scope).reduce((m,r)=>Math.min(m,Date.parse(r.event.occurred_at)||Infinity),Infinity);
+ if(Date.now()-oldest>20000)cmDirectFlush('stalled');
+},10000);
+"""
+
+
+def _kotoba_direct_save_frontend(frontend):
+    anchor = 'function cmFinished(){'
+    assert frontend.count(anchor) == 1
+    frontend = frontend.replace(anchor, KOTOBA_DIRECT_SAVE_JS + anchor, 1)
+    old = "session=null;view='result';cmReleaseLock();persist();"
+    assert frontend.count(old) == 1
+    frontend = frontend.replace(old, old + "setTimeout(()=>cmDirectFlush('finish'),300);", 1)
+    old = "cmLeaveResult();sendSnapshot();"
+    assert frontend.count(old) == 1
+    frontend = frontend.replace(old, old + "cmDirectFlush('hub_link');", 1)
+    return frontend
+
+
 @st.cache_resource(max_entries=2)
 def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = zlib.decompress(base64.b64decode(_packed_html)).decode('utf-8')
@@ -1737,6 +1787,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
     frontend = _kotoba_preview_frontend(frontend)
+    frontend = _kotoba_direct_save_frontend(frontend)
     arts, art_bytes, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
