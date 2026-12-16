@@ -1730,6 +1730,11 @@ def _kotoba_direct_save_frontend(frontend):
 @st.cache_resource(max_entries=2)
 def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = zlib.decompress(base64.b64decode(_packed_html)).decode('utf-8')
+    # そろばんと同じく、このブラウザの端末IDは1つだけにする。起動リンクはその端末を学習者に結び付けるためだけに使う。
+    # （以前は起動リンクごとに新しい端末IDを作っていたため、リンクの期限が切れると連携済みの端末があっても未連携になった）
+    old = "if(args.launch_fingerprint){const key='cm_launch_candidate:'+args.launch_fingerprint;device=localStorage.getItem(key)||cmRandom();localStorage.setItem(key,device)}"
+    assert frontend.count(old) == 1
+    frontend = frontend.replace(old, "if(localStorage.getItem(cmDeviceKey)!==device)localStorage.setItem(cmDeviceKey,device);", 1)
     # 保存は「この画面が最後に読み込んだ版」を条件にする。サーバー側のセッションが作り直されても、
     # 古いタブの内容で新しい記録を上書きしない（別の版なら conflict になり、最新を読み込む案内を出す）。
     old = 'profile_id:cm.profile,medal_attempt_ids:cmPendingMedals()'
@@ -2033,14 +2038,18 @@ def resolve_identity(client,device,ticket=None,access_token=None,public_key=DEFA
     dh=device_hash(device)
     if ticket:
         if not isinstance(ticket,str) or not 20<=len(ticket)<=256:raise PermissionError('起動チケットの形式が不正です。')
-        try:
-            result=client.rpc('chokomana_claim_learning_device',{'p_source_app':SOURCE_APP,'p_device_hash':dh,'p_ticket_hash':hashlib.sha256(ticket.encode()).hexdigest()}).execute().data
-            if result:return _uuid(result)
-        except Exception:
-            # Reopening an already redeemed link is safe only with its bound capability.
-            rows=client.table('chokomana_device_links').select('profile_id').eq('device_hash',dh).eq('source_app',SOURCE_APP).limit(1).execute().data
-            if rows:return _uuid(rows[0]['profile_id'])
-            raise PermissionError('起動リンクを確認できません。ちょこまなからもう一度開いてください。') from None
+        # そろばんと同じ方式：有効なリンクなら、このブラウザの端末をその学習者に結び付ける（別の子のリンクなら付け替える）。
+        th=hashlib.sha256(ticket.encode()).hexdigest();now=datetime.now(timezone.utc).isoformat()
+        used=client.table('chokomana_launch_tickets').update({'used_at':now}).eq('ticket_hash',th).eq('source_app',SOURCE_APP).is_('used_at','null').gt('expires_at',now).execute().data
+        if used and len(used)==1:
+            profile=_uuid(used[0]['profile_id'])
+            client.table('chokomana_device_links').upsert({'device_hash':dh,'source_app':SOURCE_APP,'profile_id':profile},on_conflict='device_hash').execute()
+            return profile
+        # 期限切れ・使用済みのリンク：結び付け済みの端末で続ける。ただし、リンクを作った学習者と同じときだけ（別の子に記録を付けない）。
+        issued=client.table('chokomana_launch_tickets').select('profile_id').eq('ticket_hash',th).eq('source_app',SOURCE_APP).limit(1).execute().data
+        rows=client.table('chokomana_device_links').select('profile_id').eq('device_hash',dh).eq('source_app',SOURCE_APP).limit(1).execute().data
+        if rows and (not issued or str(issued[0]['profile_id'])==str(rows[0]['profile_id'])):return _uuid(rows[0]['profile_id'])
+        raise PermissionError('起動リンクを確認できません。ちょこまなからもう一度開いてください。')
     rows=client.table('chokomana_device_links').select('profile_id').eq('device_hash',dh).eq('source_app',SOURCE_APP).limit(1).execute().data
     if rows:return _uuid(rows[0]['profile_id'])
     if not access_token:return None
