@@ -82,27 +82,33 @@ grant execute on function public.cm_kotoba_unit_facts_v1(text,timestamptz,timest
 
 -- 国語（ことば）週次レポート用JSON（直近7日・前の7日・診断は直近28日、上位2単元）
 create or replace function public.cm_kotoba_weekly_report_v1(p_profile text, p_now timestamptz default now())
-returns jsonb language sql stable set search_path='' as $$
-with f as (select * from public.cm_kotoba_unit_facts_v1(p_profile, p_now-interval '28 days', p_now)),
+returns jsonb language sql stable set search_path to '' as $$
+-- 単元はアプリのメニュー（種類×難易度。例：反対語・中級）ごとに分ける。アプリで一時停止中のメニュー（is_active=false）は単元の一覧に出さない。
+with f0 as (select * from public.cm_kotoba_unit_facts_v1(p_profile, p_now-interval '28 days', p_now)),
+qm as (select distinct on (c.entry_id) c.entry_id qid, c.payload->'menu_ids'->>0 menu_id from public.chokomana_learning_catalog c
+       where c.source_app='kotoba' and c.entry_type='question' and c.entry_id in (select question_id from f0) order by c.entry_id, c.published_at desc),
+mm as (select distinct on (c.entry_id) c.entry_id menu_id, c.payload->>'label' label, coalesce((c.payload->>'is_active')::boolean,true) active
+       from public.chokomana_learning_catalog c where c.source_app='kotoba' and c.entry_type='menu' order by c.entry_id, c.published_at desc),
+f as (select f0.*, coalesce(qm.menu_id,'kotoba.'||f0.unit) menu, mm.label, coalesce(mm.active,true) active
+      from f0 left join qm on qm.qid=f0.question_id left join mm on mm.menu_id=qm.menu_id),
 wk as (select case when occurred_at>=p_now-interval '7 days' then 'this' when occurred_at>=p_now-interval '14 days' then 'prev' end k, * from f),
-summ as (select k, count(*) n, count(*) filter (where is_correct) ok, count(distinct unit) units from wk where k is not null group by k),
+summ as (select k, count(*) n, count(*) filter (where is_correct) ok, count(distinct menu) units from wk where k is not null group by k),
 ra as (select read_aloud v, count(*) n, count(*) filter (where is_correct) ok from f where read_aloud is not null group by 1),
-u0 as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
-        row_number() over (order by count(*) desc, unit) rk, count(*) filter (where not is_correct) ng from f group by unit),
--- レポートに載せる単元：誤答5問以上、練習量の多い順に最大6単元
+u0 as (select menu, min(unit) unit, min(label) label, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
+        row_number() over (order by count(*) desc, menu) rk, count(*) filter (where not is_correct) ng from f where active group by menu),
 u as (select u0.*, (ng>=5 and row_number() over (partition by ng>=5 order by rk)<=6) sel from u0),
-fac as (select f.unit, f.factor, count(*) n, count(*) filter (where f.occurred_at>=p_now-interval '7 days') n7 from f join u using(unit) where u.sel and f.factor is not null group by 1,2),
-ex as (select unit, factor, jsonb_agg(jsonb_build_object('word',word,'sub',sub,'evidence',evidence,'chosen',chosen_text,'correct',correct_text,'reason',reason) order by occurred_at desc) filter (where rn<=3) items
-       from (select y.*, row_number() over (partition by y.unit,y.factor order by occurred_at desc) rn from (select distinct on (f.unit,f.factor,f.word) f.* from f join u using(unit) where u.sel and f.factor is not null order by f.unit,f.factor,f.word,f.occurred_at desc) y) z group by 1,2)
+fac as (select f.menu, f.factor, count(*) n, count(*) filter (where f.occurred_at>=p_now-interval '7 days') n7 from f join u using(menu) where u.sel and f.factor is not null group by 1,2),
+ex as (select menu, factor, jsonb_agg(jsonb_build_object('word',word,'sub',sub,'evidence',evidence,'chosen',chosen_text,'correct',correct_text,'reason',reason) order by occurred_at desc) filter (where rn<=3) items
+       from (select y.*, row_number() over (partition by y.menu,y.factor order by occurred_at desc) rn from (select distinct on (f.menu,f.factor,f.word) f.* from f join u using(menu) where u.sel and f.factor is not null order by f.menu,f.factor,f.word,f.occurred_at desc) y) z group by 1,2)
 select jsonb_build_object(
- 'generated_at', p_now, 'rule','kotoba-unit-diag-v1',
+ 'generated_at', p_now, 'rule','kotoba-unit-diag-v1', 'unit_basis','menu',
  'summary', (select jsonb_object_agg(k, jsonb_build_object('answers',n,'correct',ok,'units',units)) from summ),
  'read_aloud', (select jsonb_object_agg(case when v then 'voice' else 'text' end, jsonb_build_object('answers',n,'correct',ok)) from ra),
  'period_start', to_char((p_now-interval '28 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'), 'period_end', to_char(p_now at time zone 'Asia/Tokyo','YYYY-MM-DD'),
  'week_start', to_char((p_now-interval '7 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'),
- 'units', (select coalesce(jsonb_agg(jsonb_build_object('unit',u.unit,'answers',u.n,'correct',u.ok,'answers_7d',u.n7,
-     'factors',(select coalesce(jsonb_agg(jsonb_build_object('factor',fac.factor,'n',fac.n,'n7',fac.n7) order by fac.n desc),'[]') from fac where fac.unit=u.unit),
-     'examples',(select coalesce(jsonb_object_agg(ex.factor,ex.items),'{}') from ex where ex.unit=u.unit)) order by u.rk),'[]') from u where u.sel),
- 'other_units', (select coalesce(jsonb_agg(jsonb_build_object('unit',unit,'answers',n,'correct',ok) order by rk),'[]') from u where not sel)) $$;
+ 'units', (select coalesce(jsonb_agg(jsonb_build_object('unit',u.unit,'menu_id',u.menu,'label',u.label,'answers',u.n,'correct',u.ok,'answers_7d',u.n7,
+     'factors',(select coalesce(jsonb_agg(jsonb_build_object('factor',fac.factor,'n',fac.n,'n7',fac.n7) order by fac.n desc),'[]') from fac where fac.menu=u.menu),
+     'examples',(select coalesce(jsonb_object_agg(ex.factor,ex.items),'{}') from ex where ex.menu=u.menu)) order by u.rk),'[]') from u where u.sel),
+ 'other_units', (select coalesce(jsonb_agg(jsonb_build_object('unit',unit,'menu_id',menu,'label',label,'answers',n,'correct',ok) order by rk),'[]') from u where not sel)) $$;
 revoke all on function public.cm_kotoba_weekly_report_v1(text,timestamptz) from public,anon,authenticated;
 grant execute on function public.cm_kotoba_weekly_report_v1(text,timestamptz) to service_role;
