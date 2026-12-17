@@ -1727,6 +1727,28 @@ def _kotoba_direct_save_frontend(frontend):
     return frontend
 
 
+
+# 出題の優先（2026-12-17、ちょこまな共通）：チャレンジ・学習では、
+# ①やったことない問題（記録なし）と前回まちがえた問題（いちばん新しい記録が不正解）をランダムに先に出す。
+# ②次に、正解したことはあるが正解率が低い問題（80%未満、または前回ヒントを使った問題）を正解率の低い順に。
+# ③その次に、しばらく出ていない問題（最後に答えた日が古い順）。苦手を練習は従来どおり苦手の問題から出す。
+def _kotoba_priority_frontend(frontend):
+    helper = ("const CM_LOW_ACCURACY=0.8;function cmPriorityInfo(){const st={};records.forEach(r=>{const s=st[r.id]??={n:0,c:0,last:null,at:0};s.n++;if(r.correct===true)s.c++;s.last=r;s.at=Date.parse(r.date||'')||s.at});"
+              "const info=new Map();for(const q of bank){const s=st[q.id];if(!s||s.last.correct!==true)info.set(q.id,[0,Math.random()]);else if(s.c/s.n<CM_LOW_ACCURACY||s.last.hint)info.set(q.id,[1,s.c/s.n]);else info.set(q.id,[2,s.at])}return info}"
+              "function cmPriorityCompare(info){return (a,b)=>{const x=info.get(a.id)||[2,0],y=info.get(b.id)||[2,0];return x[0]-y[0]||x[1]-y[1]}}\n")
+    patches = [
+        ("function shuffle(a){return a.slice().sort(()=>Math.random()-.5)}",
+         helper + "function shuffle(a){return a.slice().sort(()=>Math.random()-.5)}"),
+        ("let ordered=shuffle(pool);if(m!=='review')ordered.sort((a,b)=>Number(ids.includes(b.id))-Number(ids.includes(a.id)));",
+         "let ordered=shuffle(pool);if(m!=='review')ordered.sort(cmPriorityCompare(cmPriorityInfo()));"),
+        (" passages.sort((a,b)=>Number(b.some(q=>weak.includes(q.id)))-Number(a.some(q=>weak.includes(q.id))));",
+         " if(review)passages.sort((a,b)=>Number(b.some(q=>weak.includes(q.id)))-Number(a.some(q=>weak.includes(q.id))));else{const cmInfo=cmPriorityInfo(),cmBest=pair=>pair.map(q=>cmInfo.get(q.id)||[2,0]).sort((x,y)=>x[0]-y[0]||x[1]-y[1])[0];passages.sort((a,b)=>{const x=cmBest(a),y=cmBest(b);return x[0]-y[0]||x[1]-y[1]})}"),
+    ]
+    for before, after in patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
+    return frontend
+
 @st.cache_resource(max_entries=2)
 def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = zlib.decompress(base64.b64decode(_packed_html)).decode('utf-8')
@@ -1791,6 +1813,7 @@ def component(_packed_html, source_digest='', asset_stamp=()):
     frontend = _kotoba_answer_ui_frontend(frontend)
     frontend = _kotoba_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
+    frontend = _kotoba_priority_frontend(frontend)
     frontend = _kotoba_preview_frontend(frontend)
     frontend = _kotoba_direct_save_frontend(frontend)
     arts, art_bytes, art_digest = _kotoba_usage_art()
