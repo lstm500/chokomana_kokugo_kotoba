@@ -1301,7 +1301,7 @@ def _kotoba_none_frontend(frontend):
         (' if(r.correct)return label;\n const correct=',
          """ if(r.noneChoiceCorrect){
   const detail=feedbackExplanations[q.id]||narration(q,'explanation');
-  return [label,'この問題に合う答えは、'+narration(q,'answer')+'。',cmNoneFeedbackSentence(),detail].filter(Boolean).join('：');
+  return [cmNfCorrectDone()?'':label,'この問題に合う答えは、'+String(narration(q,'answer')).replace(/。$/,'')+'。',cmNoneFeedbackSentence(),detail].filter(Boolean).join('：');
  }
  if(r.correct)return label;
  const correct="""),
@@ -1842,19 +1842,22 @@ function cmNfDone(result){
  cmEmit('learning_activity',{activity_type:'none_followup_answer',substep_id:null,result:{skipped:!!result.skipped,correct:result.skipped?null:!!result.correct,heard:result.skipped?null:String(result.heard||'').slice(0,80),response_id:cmRecorder.last_response_id||null},observation_basis:result.skipped?'explicit_choice':'spoken_answer_ai'},cmCurrentOccurrence());
  drawQuestion();
 }
+// 追加の質問（ほんとうの答え）が正解だったか。正解のときは、AIの講評と「正解！」を重ねて出さない
+// （この問題に合う答えと解説は、ふだんの解説で1回だけ出す）。
+function cmNfCorrectDone(){const st=cmNfState();return !!st&&st.phase==='done'&&!!st.result&&!st.result.skipped&&!!st.result.correct}
 // 追加の質問の結果を、ふだんの解説の先頭に出す。
 function cmNfResultBox(){
  const st=cmNfState();if(!st||st.phase!=='done'||!st.result||st.result.skipped)return null;
  const r=st.result,box=el('div',{class:'cm-nf-result '+(r.correct?'good':'bad')});
  box.append(el('strong',{text:r.correct?'[[本当|ほんとう]]の[[答|こた]]えも[[正解|せいかい]]！':'[[本当|ほんとう]]の[[答|こた]]えは…[[残念|ざんねん]]。'}));
  if(r.heard)box.append(el('p',{text:'[[聞|き]]こえた[[言葉|ことば]]：「'+r.heard+'」'}));
- if(r.comment)box.append(el('p',{text:r.comment}));
+ if(r.comment&&!r.correct)box.append(el('p',{text:r.comment}));
  return box;
 }
 function cmNfNarration(){
  const st=cmNfState();if(!st||st.phase!=='done'||!st.result||st.result.skipped)return '';
  const plain=v=>String(v||'').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2');
- return st.result.correct?'ほんとうの こたえも せいかい！ '+plain(st.result.comment):'ざんねん。 '+plain(st.result.comment);
+ return st.result.correct?'ほんとうの こたえも せいかい！':'ざんねん。 '+plain(st.result.comment);
 }
 """
 KOTOBA_NONE_FOLLOW_CSS = '.cm-nf-q{font-weight:700}.cm-nf .wide{margin-top:8px}.cm-nf-result{margin:0 0 10px;padding:10px 12px;border-radius:10px}.cm-nf-result.good{background:#e8f5ec}.cm-nf-result.bad{background:#fdeeee}.cm-nf-result p{margin:6px 0 0}.cm-nf-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.cm-nf-row button{min-height:52px;font-size:18px}.cm-nf-heard{font-size:20px;font-weight:700}.cm-plain{font:inherit;background:none;padding:0;color:inherit}'
@@ -1866,7 +1869,7 @@ def _kotoba_none_followup_frontend(frontend):
         ('function showFeedback(p,q,r,autoRead){',
          KOTOBA_NONE_FOLLOW_JS + 'function showFeedback(p,q,r,autoRead){if(cmNfNeeded(r)){root.dataset.feedback="correct";cmNfShow(p,q,r);return}'),
         ("let f=el('div',{class:'feedback',role:'status'});f.append(el('strong',{text:feedbackLabel(r)}));",
-         "let f=el('div',{class:'feedback',role:'status'});{const nf=cmNfResultBox();if(nf)f.append(nf)}f.append(el('strong',{text:feedbackLabel(r)}));"),
+         "let f=el('div',{class:'feedback',role:'status'});{const nf=cmNfResultBox();if(nf)f.append(nf)}if(!cmNfCorrectDone())f.append(el('strong',{text:feedbackLabel(r)}));"),
         ('function feedbackNarration(q,r){',
          'function feedbackNarration(q,r){const nf=cmNfNarration();const base=cmFeedbackNarrationBase(q,r);'
          'return nf?[nf,...(Array.isArray(base)?base:[base])]:base}\nfunction cmFeedbackNarrationBase(q,r){'),
@@ -2792,7 +2795,9 @@ for row in SUMMARY_ROWS:
         payload = row['payload']
         bank_id = payload['legacy_question_id']
         QUESTION_META[bank_id] = dict(payload, choices=SUMMARY_META[bank_id]['choices'], category_id='summary')
-SUPPLEMENT_RELEASE = 'exam-wago-2-kanji-1-summary-1'
+# 要約の問題を作り直すと問題IDが変わるので、教材台帳を出し直すよう、中身から版の印を作る。
+SUPPLEMENT_RELEASE = 'exam-wago-2-kanji-1-summary-' + hashlib.sha256(
+    '\n'.join(sorted(r['entry_id'] for r in SUMMARY_ROWS)).encode()).hexdigest()[:12]
 CORE_CATALOG_ROWS = [r for r in CATALOG_ROWS if (r['content_version'],r['entry_id']) not in SUPPLEMENT_IDS]
 OPPOSITE_CATALOG_ROWS = [r for r in CATALOG_ROWS if r['content_version'] == OPPOSITE_CONTENT_VERSION]
 PREVIOUS_OPPOSITE_CATALOG_ROWS = [r for r in CATALOG_ROWS if r['content_version'] == PREVIOUS_OPPOSITE_VERSION]
@@ -3098,6 +3103,22 @@ def commit_events(client,profile,device,writer,state,revision,events,active):
         rows=client.table('chokomana_learning_catalog').select('entry_id,entry_type,payload').eq('source_app',SOURCE_APP).eq('content_version',version).in_('entry_id',list(ids)).execute().data if ids else [{'entry_id':'version-marker','entry_type':'skill','payload':{}}]
         if not rows:raise ValueError('過去の教材台帳が見つかりません。記録を端末に保持します。')
         older[version]=rows
+    # 作り直す前の「内容の要約」の問題（同じ教材の版で、今は無い問題ID）の記録は、ほかの記録の保存を止めないよう
+    # 受け付けない記録として別の表に残し、保存済みとして返す（端末に残り続けて「保存を確認できません」になるのを防ぐ）。
+    retired=[e for e in events if isinstance(e,dict) and isinstance(e.get('question_id'),str) and e['question_id'].startswith('summary-')
+             and e.get('content_version') in QUESTIONS_BY_VERSION and e['question_id'] not in QUESTIONS_BY_VERSION[e['content_version']]]
+    if retired:
+        if resolve_identity(client,device)!=profile:raise PermissionError('学習者が切り替わりました。')
+        rows=[{'event_id':_uuid(e.get('event_id')),'profile_id':profile,'source_app':SOURCE_APP,'attempt_id':_uuid(e.get('attempt_id'),True),
+               'event_type':str(e.get('event_type') or '')[:40],'reason':'retired_summary_question','event':e} for e in retired if e.get('profile_id')==profile]
+        if len(rows)!=len(retired):raise PermissionError('学習者の記録が一致しません。')
+        client.table('chokomana_learning_event_rejects').upsert(rows,on_conflict='event_id',ignore_duplicates=True).execute()
+        retired_ids={r['event_id'] for r in rows}
+        events=[e for e in events if not (isinstance(e,dict) and str(e.get('event_id') or '').lower() in retired_ids)]
+        if not events:
+            return save_state(client,profile,state,revision),sorted(retired_ids),True,False
+    else:
+        retired_ids=set()
     canonical=normalize_events(events,profile,older)
     if resolve_identity(client,device)!=profile:raise PermissionError('学習者が切り替わりました。')
     try:
@@ -3106,7 +3127,7 @@ def commit_events(client,profile,device,writer,state,revision,events,active):
         result=client.rpc('chokomana_commit_learning_events_v2',{'p_device_hash':device_hash(device),'p_writer_id':_uuid(writer),'p_expected_revision':revision,'p_state':state,'p_events':canonical,'p_active':bool(active)}).execute()
         data=result.data
         if not isinstance(data,dict) or data.get('revision') is None:raise ValueError('保存結果を確認できません。')
-        return int(data['revision']),[e['event_id'] for e in canonical],bool(data.get('state_saved')),bool(data.get('busy'))
+        return int(data['revision']),[e['event_id'] for e in canonical]+sorted(retired_ids),bool(data.get('state_saved')),bool(data.get('busy'))
     except Exception as exc:
         if getattr(exc,'code',None)=='40001' or 'state revision conflict' in str(exc):raise SaveConflict('別の画面で更新されました。最新の記録を読み込んでください。') from None
         if getattr(exc,'code',None)=='55P03' or 'another learning tab' in str(exc):raise IntegrationBusy('別のタブで学習中です。このタブの詳細ログは端末内で待機しています。') from None
