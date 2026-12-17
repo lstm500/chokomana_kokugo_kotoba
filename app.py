@@ -2226,6 +2226,12 @@ const CM_SM_SCORE_LABELS=[['subject','だれ・[[何|なに]]についてか',20
 let cmSmPending=null,cmSmRec=null;
 const cmSmLive={requestId:null,transcript:'',display:'',index:null,result:null};
 const cmSmIds=new Set();
+// 同じ文章の2段階目からは、文章を読み上げない（設問だけ読む）。文章は1段階目で一度読む。
+function cmSmPassageHeard(q){
+ if(!q||q.kind!=='summary'||!session||session.index<1)return false;
+ const prev=bank.find(x=>x.id===session.ids[session.index-1]);
+ return !!prev&&prev.passage_id===q.passage_id&&prev.passage_order<q.passage_order;
+}
 function cmSmCustom(q){return !!q&&q.kind==='summary'&&!!q.ui&&q.ui!=='choice'}
 function cmSmSegmented(q){return cmSmCustom(q)&&Array.isArray(q.segs)}
 function cmSmSource(q){return q.segs.map(([t,s])=>t+(s==='\n'?'':s)).join('')}
@@ -2599,7 +2605,8 @@ def _kotoba_summary_frontend(frontend):
         ('function cmMedalKey()', setup + KOTOBA_SUMMARY_JS + 'function cmMedalKey()'),
         # 文章は、文節・文をタップできる形で出す（読み上げ・カラオケ表示の対象にもする）。
         ("if(q.passage)addQuestionText(",
-         "if(cmSmSegmented(q)){const smNode=cmSmPassage(q);p.append(smNode);speechTargets.push({node:smNode,speech:cmNaturalSpeech(cmSmSource(q),q),splitSentences:true})}else if(q.passage)addQuestionText("),
+         "if(cmSmSegmented(q)){const smNode=cmSmPassage(q);p.append(smNode);if(!cmSmPassageHeard(q))speechTargets.push({node:smNode,speech:cmNaturalSpeech(cmSmSource(q),q),splitSentences:true})}else if(q.passage)addQuestionText("),
+        ("},q.passage,true);", "},q.passage,true);if(cmSmPassageHeard(q))speechTargets.pop();"),
         ("started=Date.now();if(q.kind==='explain'){", "started=Date.now();if(cmSmCustom(q)){cmSmControls(p,q)}else if(q.kind==='explain'){"),
         # 操作で答える問題には「どれでもない」を入れない。
         ("if(q.kind==='explain')return null;", "if(q.kind==='explain'||cmSmCustom(q))return null;"),
