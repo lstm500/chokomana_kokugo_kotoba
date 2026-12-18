@@ -1045,16 +1045,85 @@ function cmHasNoneDistractors(q,s=session){
 }
 // Borrow a third wrong choice from another question of the same menu.
 // Values that could also be a correct answer for q are excluded.
-function cmPickExtraDistractor(q,pool){
- if(q.kind==='reading'||!q.answer)return undefined;
- const blocked=new Set([q.word,q.answer,...q.options].filter(Boolean));
- for(const o of pool){
-  if(o.word&&o.word===q.word&&o.answer)blocked.add(o.answer);
-  if(o.answer&&o.answer===q.word&&o.word)blocked.add(o.word);
+// 2026-12-18：まちがいの選択肢は「答えに近く、意味をちゃんと分かっていないと選んでしまうもの」を優先して借りる。
+// ・反対語：その言葉の「似た意味の言葉」（類義語の問題から）や、答え・言葉と同じ漢字を使う言葉
+// ・類義語：その言葉の「反対の言葉」（反対語の問題から）や、同じ漢字を使う言葉
+// ・言葉の使い方：答えの反対の言葉（似た意味の言葉は空らんに入ってしまうことがあるので使わない）
+// ・意味を選ぶ問題（意味・三字熟語・四字熟語・慣用句・和語・漢字の意味など）：正しい意味と言葉が多く重なる、ほかの言葉の意味
+// 正解になりうるもの（その言葉の別の反対語・類義語など）は使わない。近いものがないときは、長さの近いものを使う。
+function cmPlain(v){return String(v||'').replace(/\[\[([^|\]]+)\|[^\]]+\]\]/g,'$1').trim()}
+let cmRel=null;
+function cmRelations(){
+ if(cmRel)return cmRel;
+ const syn=new Map(),opp=new Map(),add=(m,k,v)=>{if(!k||!v||k===v)return;if(!m.has(k))m.set(k,new Map());m.get(k).set(cmPlain(v),v)};
+ for(const o of bank){
+  if(!o||!o.answer||!o.word)continue;
+  const w=cmPlain(o.word),a=o.answer;
+  if(o.kind==='synonym'){add(syn,w,a);add(syn,cmPlain(a),o.word)}
+  if(o.kind==='opposite'){add(opp,w,a);add(opp,cmPlain(a),o.word)}
  }
+ const byKind=new Map();
+ for(const o of bank){if(!o||!Array.isArray(o.options))continue;if(!byKind.has(o.kind))byKind.set(o.kind,[]);byKind.get(o.kind).push(o)}
+ return cmRel={syn,opp,byKind};
+}
+// 同じ種類の中でも、問いの形（言葉そのものを選ぶ／空らんの短い言葉／意味の文）が同じ問題からだけ借りる。
+function cmShape(o){const a=cmPlain(o.answer);return a===cmPlain(o.word)?'name':(a.length<=4?'short':'long')}
+function cmKanji(v){return new Set((cmPlain(v).match(/[\u4e00-\u9fff々]/g)||[]))}
+function cmTokens(v){const t=cmPlain(v);return new Set([...(t.match(/[\u4e00-\u9fff々]/g)||[]),...t.split(/[\s、。，,・「」]+/).filter(x=>x.length>=2)])}
+const CM_MEANING_KINDS=new Set(['meaning','threechar','fourchar','idiom','wago','kanji','explain']);
+const cmCloseMemo=new Map();
+function cmCloseCandidates(q){
+ if(cmCloseMemo.has(q.id))return cmCloseMemo.get(q.id);
+ const R=cmRelations(),w=cmPlain(q.word),a=cmPlain(q.answer),out=new Map();
+ const blocked=new Set([w,a,...(q.options||[]).map(cmPlain)]);
+ const same=(R.byKind.get(q.kind)||[]).filter(o=>o.id!==q.id&&cmPlain(o.word)===w);
+ for(const o of same){blocked.add(cmPlain(o.answer))}
+ if(q.kind==='opposite')for(const v of (R.opp.get(w)||new Map()).keys())blocked.add(v);
+ if(q.kind==='synonym')for(const v of (R.syn.get(w)||new Map()).keys())blocked.add(v);
+ if(q.kind==='usage')for(const v of (R.syn.get(a)||new Map()).keys())blocked.add(v);
+ const put=(raw,score)=>{const k=cmPlain(raw);if(!k||blocked.has(k))return;const cur=out.get(k);if(!cur||cur.score<score)out.set(k,{value:raw,score})};
+ if(q.kind==='opposite')for(const [,raw] of (R.syn.get(w)||new Map()))put(raw,3);
+ if(q.kind==='synonym')for(const [,raw] of (R.opp.get(w)||new Map()))put(raw,3);
+ if(q.kind==='usage')for(const [,raw] of (R.opp.get(a)||new Map()))put(raw,3);
+ // 同じ漢字を使う言葉（漢字の見た目だけで選ぶと間違える）。答えと同じ漢字の言葉は意味まで近く、
+ // 正解にもなりうるので使わない。類義語は、もとの言葉と同じ漢字の言葉も意味が近くなりやすいので使わない。
+ if(q.kind==='opposite'||q.kind==='usage'){
+  const kw=cmKanji(q.kind==='usage'?a:w);
+  for(const o of (R.byKind.get(q.kind)||[])){
+   if(o.id===q.id)continue;
+   for(const raw of [o.answer,o.word]){const t=cmPlain(raw);if(t.length>6)continue;const k=cmKanji(raw);let n=0;for(const c of k)if(kw.has(c))n++;if(n)put(raw,1+Math.min(n,2)*0.5)}
+  }
+ }
+ if(CM_MEANING_KINDS.has(q.kind)){
+  const ta=cmTokens(q.answer),shape=cmShape(q);
+  for(const o of (R.byKind.get(q.kind)||[])){
+   if(o.id===q.id||cmPlain(o.word)===w||cmShape(o)!==shape)continue;
+   for(const raw of o.options||[]){
+    const tb=cmTokens(raw);let n=0;for(const t of tb)if(ta.has(t))n++;
+    const ratio=n/Math.max(1,Math.min(ta.size,tb.size));
+    if(n>=2&&ratio<0.8)put(raw,1+Math.min(n,4)*0.5);
+   }
+  }
+ }
+ const list=[...out.values()].sort((x,y)=>y.score-x.score);cmCloseMemo.set(q.id,list);return list;
+}
+function cmCloseness(q,value){
+ const k=cmPlain(value),hit=cmCloseCandidates(q).find(c=>cmPlain(c.value)===k);return hit?hit.score:0;
+}
+function cmPickExtraDistractor(q,pool){
+ if(q.kind==='reading'||q.kind==='logic'||q.kind==='summary'||!q.answer)return undefined;
+ const close=cmCloseCandidates(q).filter(c=>c.score>=1.5);
+ if(close.length){
+  const top=close[0].score,best=close.filter(c=>c.score>=top-0.5);
+  return best[Math.floor(Math.random()*best.length)].value;
+ }
+ // 近いものがないときは、これまでどおり同じ種類の問題から長さの近いもの
+ const blocked=new Set([q.word,q.answer,...q.options].filter(Boolean));
+ const src=(cmRelations().byKind.get(q.kind)||pool||[]);
  const seen=new Set(),candidates=[];
- for(const o of pool){
-  if(o.id===q.id||o.word===q.word||!Array.isArray(o.options))continue;
+ const shape=cmShape(q);
+ for(const o of src){
+  if(o.id===q.id||o.word===q.word||!Array.isArray(o.options)||cmShape(o)!==shape)continue;
   for(const value of o.options){
    if(typeof value!=='string'||!value.trim()||blocked.has(value)||seen.has(value))continue;
    seen.add(value);candidates.push(value);
@@ -1062,8 +1131,8 @@ function cmPickExtraDistractor(q,pool){
  }
  if(!candidates.length)return undefined;
  const size=q.options.reduce((sum,value)=>sum+String(value).length,0)/q.options.length;
- const close=shuffle(candidates).sort((a,b)=>Math.abs(a.length-size)-Math.abs(b.length-size));
- return close[Math.floor(Math.random()*Math.min(5,close.length))];
+ const near=shuffle(candidates).sort((a,b)=>Math.abs(a.length-size)-Math.abs(b.length-size));
+ return near[Math.floor(Math.random()*Math.min(5,near.length))];
 }
 // 2026-12-18：子どもが選択肢の組み合わせを覚えて当てないよう、出すたびにまちがいの選択肢を入れかえる。
 // ・ふつうの問題（どれでもないが不正解）：その問題のまちがい（印つき）から2つを選び、半分の確率で1つを
@@ -1085,10 +1154,11 @@ function cmPlanNoneChoice(s,ordered,weak,fromPlan){
   }
   if(noneCorrect&&cmHasNoneDistractors(q,s)){positions.push(index);return}
   delete s.noneExtras[q.id];
-  const pick=shuffle(wrong).slice(0,2);
-  if(pick.length===2&&!Object.hasOwn(cmNoneDistractors,q.id)&&Math.random()<CM_SWAP_RATE){
+  const pick=shuffle(wrong).sort((x,y)=>cmCloseness(q,y)-cmCloseness(q,x)).slice(0,2);
+  if(pick.length===2&&!Object.hasOwn(cmNoneDistractors,q.id)){
    const extra=cmPickExtraDistractor(q,ordered);
-   if(extra!==undefined){s.noneExtras[q.id]=extra;pick[1]=extra}
+   // 近い選択肢（score>=1.5）は必ず入れる。近くないときは、組み合わせを変えるために半分の確率で入れる。
+   if(extra!==undefined&&(cmCloseness(q,extra)>=1.5||Math.random()<CM_SWAP_RATE)){s.noneExtras[q.id]=extra;pick[1]=extra}
   }
   s.wrongPicks[q.id]=pick;
  });
