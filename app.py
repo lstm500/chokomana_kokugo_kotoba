@@ -3739,7 +3739,7 @@ def hub_url():
 CM_PREVIEW_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 def cm_preview_request(client, source):
-    """みまもりの「むずかしい」一覧から ?cm_preview=<その記録のID> で開かれたときの問題。
+    """みまもりの「むずかしい」一覧・「親と学習しようリスト」から ?cm_preview=<その記録のID> で開かれたときの問題。
     確認モードでは学習者の確認・履歴の読み込み・記録をいっさい行わない。"""
     raw = str(st.query_params.get('cm_preview') or '').strip().lower()
     if not CM_PREVIEW_ID_RE.fullmatch(raw):
@@ -3754,6 +3754,11 @@ def cm_preview_request(client, source):
         data = (client.table('cm_watch_difficulties')
                 .select('question_id,menu_id,snapshot,category_label')
                 .eq('id', raw).eq('source_app', source).limit(1).execute().data)
+        if not data:
+            # みまもりの「親と学習しようリスト」（週次レポートから作った問題）から開いたとき。
+            data = (client.table('cm_parent_study')
+                    .select('question_id,menu_id,snapshot,category_label')
+                    .eq('id', raw).eq('source_app', source).limit(1).execute().data)
     except Exception:
         return row
     if data:
