@@ -2631,8 +2631,9 @@ def _kotoba_summary_frontend(frontend):
         ("started=Date.now();if(q.kind==='explain'){", "started=Date.now();if(cmSmCustom(q)){cmSmControls(p,q)}else if(q.kind==='explain'){"),
         # 操作で答える問題には「どれでもない」を入れない。
         ("if(q.kind==='explain')return null;", "if(q.kind==='explain'||cmSmCustom(q))return null;"),
-        ("if(!q||!Array.isArray(q.options)||Math.random()>=CM_NONE_RATE)return;",
-         "if(!q||!Array.isArray(q.options)||cmSmCustom(q)||Math.random()>=CM_NONE_RATE)return;"),
+        # 2026-12-18：選択肢の入れかえ（cmPlanNoneChoice の書きかえ）に合わせて、要約の問題は「どれでもない」にも入れかえにもしない。
+        ("  if(!q||!Array.isArray(q.options))return;\n  const noneCorrect=",
+         "  if(!q||!Array.isArray(q.options)||cmSmCustom(q))return;\n  const noneCorrect="),
         ("self:q.kind==='explain'};session.answers.push(r);",
          "self:q.kind==='explain'};{const sm=cmSmTake();if(sm&&q.kind==='summary')r.sm=sm}session.answers.push(r);"),
         ("if(!r.self)f.append(el('p',{text:`こたえ：${r.noneChoiceCorrect?CM_NONE_CHOICE:q.answer}`}));",
