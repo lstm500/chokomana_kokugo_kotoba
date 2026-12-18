@@ -1065,19 +1065,32 @@ function cmPickExtraDistractor(q,pool){
  const close=shuffle(candidates).sort((a,b)=>Math.abs(a.length-size)-Math.abs(b.length-size));
  return close[Math.floor(Math.random()*Math.min(5,close.length))];
 }
+// 2026-12-18：子どもが選択肢の組み合わせを覚えて当てないよう、出すたびにまちがいの選択肢を入れかえる。
+// ・ふつうの問題（どれでもないが不正解）：その問題のまちがい（印つき）から2つを選び、半分の確率で1つを
+//   同じメニューのほかの問題から借りた選択肢にする（借りるのは1つだけ。もう1つは印のある選択肢を残す）。
+// ・答えの位置は毎回ランダム。4番目の「どれでもない」は固定。
+const CM_SWAP_RATE=0.5;
 function cmPlanNoneChoice(s,ordered,weak,fromPlan){
  if(s.kind==='explain')return;
- s.noneExtras={};
+ s.noneExtras={};s.wrongPicks={};
  const positions=[];
  s.ids.forEach((id,index)=>{
   const q=bank.find(item=>item.id===id);
-  if(!q||!Array.isArray(q.options)||Math.random()>=CM_NONE_RATE)return;
+  if(!q||!Array.isArray(q.options))return;
+  const noneCorrect=Math.random()<CM_NONE_RATE;
   const wrong=cmWrongValues(q);
-  if(wrong.length===2&&!Object.hasOwn(cmNoneDistractors,q.id)&&!Object.hasOwn(s.noneExtras,q.id)){
+  if(noneCorrect&&wrong.length===2&&!Object.hasOwn(cmNoneDistractors,q.id)&&!Object.hasOwn(s.noneExtras,q.id)){
    const extra=cmPickExtraDistractor(q,ordered);
    if(extra!==undefined)s.noneExtras[q.id]=extra;
   }
-  if(cmHasNoneDistractors(q,s))positions.push(index);
+  if(noneCorrect&&cmHasNoneDistractors(q,s)){positions.push(index);return}
+  delete s.noneExtras[q.id];
+  const pick=shuffle(wrong).slice(0,2);
+  if(pick.length===2&&!Object.hasOwn(cmNoneDistractors,q.id)&&Math.random()<CM_SWAP_RATE){
+   const extra=cmPickExtraDistractor(q,ordered);
+   if(extra!==undefined){s.noneExtras[q.id]=extra;pick[1]=extra}
+  }
+  s.wrongPicks[q.id]=pick;
  });
  s.noneChoiceIndexes=positions;
  s.noneChoiceIndex=positions.length?positions[0]:null;
@@ -1088,7 +1101,8 @@ function cmVisibleChoiceValues(q,variant){
  if(variant==='none_correct_v1'){
   return wrong.length===3?wrong:[...wrong,cmExtraDistractor(q,session)];
  }
- return [q.answer,...wrong.slice(0,2)];
+ const pick=session&&session.wrongPicks&&session.wrongPicks[q.id];
+ return [q.answer,...(Array.isArray(pick)&&pick.length===2?pick:wrong.slice(0,2))];
 }
 function cmIsNoneCorrectIndex(){
  return Array.isArray(session.noneChoiceIndexes)?
@@ -2185,7 +2199,8 @@ def _kotoba_priority_frontend(frontend):
               "function cmPriorityCompare(info){return (a,b)=>{const x=info.get(a.id)||[2,0],y=info.get(b.id)||[2,0];return x[0]-y[0]||x[1]-y[1]}}\n")
     patches = [
         ("function shuffle(a){return a.slice().sort(()=>Math.random()-.5)}",
-         helper + "function shuffle(a){return a.slice().sort(()=>Math.random()-.5)}"),
+         # 2026-12-18：選択肢の位置が偏らないよう、並べかえを公平な方法（Fisher-Yates）にする。
+         helper + "function shuffle(a){const r=a.slice();for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r}"),
         ("let ordered=shuffle(pool);if(m!=='review')ordered.sort((a,b)=>Number(ids.includes(b.id))-Number(ids.includes(a.id)));",
          "let ordered=shuffle(pool);if(m!=='review')ordered.sort(cmPriorityCompare(cmPriorityInfo()));"),
         (" passages.sort((a,b)=>Number(b.some(q=>weak.includes(q.id)))-Number(a.some(q=>weak.includes(q.id))));",
@@ -2855,7 +2870,8 @@ def _kotoba_presented_choices(payload, question, question_id):
         raise ValueError('選択肢の記録が一致しません。')
     shown = set(choices[:-1])
     if variant == 'none_option_v1':
-        valid = shown <= original and correct in shown
+        # 2026-12-18：まちがいの選択肢を入れかえるため、同じメニューから借りた選択肢（1つ）も認める。
+        valid = shown <= original | {KOTOBA_EXTRA_CHOICE_ID} and correct in shown
     elif variant == 'none_correct_v1':
         wrong = original - {correct}
         # Three-choice questions borrow one extra wrong choice (hand-written or from the same menu).
