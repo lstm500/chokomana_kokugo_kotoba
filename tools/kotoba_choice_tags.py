@@ -4,27 +4,26 @@
 出力の各行 {question_id, choice_id, choice_text, tag} を chokomana_kotoba_choice_tags へ登録する。
 問題を追加・変更したときに実行し直す。
 """
-import base64, collections, json, re, sys, zlib
+import collections, json, re, sys, zlib
 from pathlib import Path
 
 app = Path(sys.argv[1] if len(sys.argv) > 1 else 'app.py')
 src = app.read_text(encoding='utf-8')
 
-def blob(name):
-    m = re.search(name + r" = (?:list|dict)\(_packed_json\('([^']+)'\)\)", src)
-    return json.loads(zlib.decompress(base64.b64decode(m.group(1))).decode())
+def packed(name):
+    return zlib.decompress(app.with_name(name).read_bytes()).decode()
 
-rows = blob('CATALOG_ROWS') + blob('CATALOG_SUPPLEMENT_ROWS')
+data = json.loads(packed('kotoba_catalog.bin'))
+rows = data['CATALOG_ROWS'] + data['CATALOG_SUPPLEMENT_ROWS']
 qs = {r['payload']['question_id']: r['payload'] for r in rows if r['entry_type'] == 'question'}
 
 # 表示用の「選択肢の文字 → choice_id」はフロントエンド側にある
-start = src.index('PACKED_HTML = ('); end = src.index('\n\nclass SaveConflict')
-ns = {'__file__': str(app)}
-exec('import base64\nfrom pathlib import Path\n' + src[start:end], ns)
-fe = zlib.decompress(base64.b64decode(ns['PACKED_HTML'])).decode()
 meta = {}
 dec = json.JSONDecoder()
-for m in re.finditer(r'(CM_QUESTION_META\s*=|Object\.assign\(CM_QUESTION_META,)\s*', fe):
+line = next(l for l in packed('kotoba_page_data.bin').split('\n') if l.startswith('const CM_QUESTION_META=JSON.parse('))
+meta.update(json.loads(re.sub(r"\\([\\'])", r'\1', line[line.index("'") + 1:line.rindex("'")])))
+fe = packed('kotoba_page.bin')
+for m in re.finditer(r'Object\.assign\(CM_QUESTION_META,\s*', fe):
     meta.update(dec.raw_decode(fe[m.end():])[0])
 
 i = src.index('KOTOBA_NONE_DISTRACTORS = {'); j = src.index('}', i)
