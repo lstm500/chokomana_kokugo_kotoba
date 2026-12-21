@@ -11,7 +11,7 @@ app = Path(sys.argv[1] if len(sys.argv) > 1 else 'app.py')
 src = app.read_text(encoding='utf-8')
 
 def blob(name):
-    m = re.search(name + r" = json\.loads\(zlib\.decompress\(base64\.b64decode\('([^']+)'\)\)\)", src)
+    m = re.search(name + r" = (?:list|dict)\(_packed_json\('([^']+)'\)\)", src)
     return json.loads(zlib.decompress(base64.b64decode(m.group(1))).decode())
 
 rows = blob('CATALOG_ROWS') + blob('CATALOG_SUPPLEMENT_ROWS')
