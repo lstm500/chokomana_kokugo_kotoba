@@ -2751,6 +2751,43 @@ def _kotoba_summary_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_SUMMARY_CSS + '</style>', 1)
 
 
+# ---- 日本語検定チャレンジ（外枠だけ・2026-12-22）----
+# 入口と級の一覧だけ。問題はまだない（過去問の形をよく調べてから作る）ので、どの級も「準備中」で、
+# 教材台帳・今日やること・みまもりには何も登録しない。
+KENTEI_RUBY_WORDS = {
+    '日本語検定': 'にほんごけんてい', '級': 'きゅう', '準備中': 'じゅんびちゅう', '小学': 'しょうがく', '年生': 'ねんせい',
+    '小学校卒業': 'しょうがっこうそつぎょう', '中学校卒業': 'ちゅうがっこうそつぎょう', '高校卒業': 'こうこうそつぎょう',
+    '大学卒業': 'だいがくそつぎょう', '社会人': 'しゃかいじん', '上級': 'じょうきゅう', '問題': 'もんだい', '準備': 'じゅんび',
+}
+KOTOBA_KENTEI_JS = r"""
+const CM_KT_GRADES=[['7級','小学2年生くらい'],['6級','小学4年生くらい'],['5級','小学校卒業くらい'],['4級','中学校卒業くらい'],['3級','高校卒業くらい'],['2級','大学卒業くらい'],['1級','社会人の上級']];
+function cmKtHome(){
+ cancel();view='kentei';back('日本語検定チャレンジ');
+ const p=el('section',{class:'panel'});
+ p.append(el('p',{class:'muted',text:'問題を準備しています。もう少し待ってね。'}));
+ for(const [name,age] of CM_KT_GRADES)p.append(el('div',{class:'cm-kt-grade'},[el('strong',{text:name}),el('span',{class:'muted',text:age}),el('span',{class:'cm-kt-state',text:'🔒 準備中'})]));
+ root.append(p);
+}
+"""
+KOTOBA_KENTEI_CSS = ('.cm-kt-grade{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #d6cfc2;border-radius:14px;padding:10px 12px;margin-top:8px}'
+                     '.cm-kt-grade strong{font-size:22px}.cm-kt-state{margin-left:auto;font-weight:700;opacity:.7}')
+
+
+def _kotoba_kentei_frontend(frontend):
+    """ホームに「日本語検定チャレンジ」の入口と、級の一覧（準備中）を加える。"""
+    patches = [
+        ('function cmMedalKey()', 'Object.assign(cmRubyWords,' + json.dumps(KENTEI_RUBY_WORDS, ensure_ascii=False) + ');\n'
+         + KOTOBA_KENTEI_JS + 'function cmMedalKey()'),
+        ("['🌱','苦手を練習','間違えた言葉をもう一度。','review'],",
+         "['🌱','苦手を練習','間違えた言葉をもう一度。','review'],['📜','日本語検定チャレンジ','準備中','kentei'],"),
+        ("()=>m==='settings'?settings():", "()=>m==='kentei'?cmKtHome():m==='settings'?settings():"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend.replace('</style>', KOTOBA_KENTEI_CSS + '</style>', 1)
+
+
 @st.cache_resource(max_entries=2)
 def component(source_digest='', asset_stamp=()):
     frontend = zlib.decompress(Path(__file__).with_name('kotoba_page.bin').read_bytes()).decode('utf-8')
@@ -2819,6 +2856,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_preview_frontend(frontend)
     frontend = _kotoba_direct_save_frontend(frontend)
     frontend = _kotoba_summary_frontend(frontend)
+    frontend = _kotoba_kentei_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
