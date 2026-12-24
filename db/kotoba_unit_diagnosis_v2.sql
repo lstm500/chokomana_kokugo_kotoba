@@ -42,13 +42,14 @@ r as (
   (b.p->>'question_read_aloud')::boolean ra,
   coalesce(b.p->>'choice_variant'='none_correct_v1',false) absent,
   b.p->'response_value'->>'choice_id' chosen_id,
+  b.p->>'extra_choice_text' extra_text,  -- 借りた選択肢の文字（2026-12-25 以降のアプリが記録）
   coalesce(b.p->>'correct_choice_id', c.qp->'correct_answer_spec'->>'choice_id') cid,
   a.reason
  from base b join cat c on c.entry_id=b.question_id left join act a on a.rid=b.p->>'response_id'),
 w as (select r.*, t.tag,
    coalesce(r.chosen_id='choice-none-of-these-v1',false) chose_none,
    case when r.chosen_id='choice-none-of-these-v1' then 'どれでもない'
-        when r.chosen_id='choice-extra-distractor-v1' then coalesce(t.choice_text,'（入れかえの選択肢）')
+        when r.chosen_id='choice-extra-distractor-v1' then coalesce(t.choice_text, regexp_replace(r.extra_text,'\[\[([^|\]]+)\|[^\]]+\]\]','\1','g'), '（入れかえの選択肢）')
         else coalesce(t.choice_text, (select regexp_replace(o,'\[\[([^|\]]+)\|[^\]]+\]\]','\1','g')
           from jsonb_array_elements_text(r.qp->'content_snapshot'->'options') o
           where 'choice-'||left(encode(sha256(convert_to(o,'UTF8')),'hex'),16)=r.chosen_id limit 1)) end chosen,
