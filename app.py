@@ -622,7 +622,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.16"
+APP_VERSION = "38.17"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -717,6 +717,244 @@ def save_state(client, profile, state, revision):
     if not result.data:
         raise SaveConflict("別の端末で更新されました。画面を再読み込みしてください。")
     return next_revision
+
+# ── 読み上げの音声（2026-12-24、ちょこまな共通） ──────────────────────────────
+# 端末の合成音声はアプリからイントネーションを指定できず、読みや高低がくずれることがある。
+# そこで、読み上げをクラウドの日本語音声（Azure AI Speech。Supabase の Edge Function「chokomana-tts」経由）で行う。
+# ・画面側は speechSynthesis.speak / cancel を包むだけなので、各画面の読み上げ処理（カラオケ表示・速度・聞き終わりの判定）はそのまま動く。
+# ・一度作った音声は Supabase に保存して使い回す（同じ文は2回目から通信1回・Azure の文字数は増えない）。
+# ・音声が取れないとき（未設定・通信失敗・月の上限）は、これまでどおり端末の音声で読む。
+# ・Azure のキーは Supabase 側だけに置く。ここで画面に渡すのは、日替わりの合言葉（キーそのものではない）だけ。
+CM_CLOUD_TTS_JS = r"""/* ちょこまな共通：読み上げをクラウドの日本語音声（Azure、Supabase の chokomana-tts 経由）に切り替える。
+   既存の speechSynthesis.speak / cancel をそのまま包むので、各アプリの読み上げ処理は変えない。
+   音声が取れないとき（未設定・通信失敗・上限）は、これまでどおり端末の音声で読む。 v1 */
+(()=>{
+ if(window.cmCloudTts)return;
+ const api=window.cmCloudTts={active:false,maxWait:2200,prefetch(){},configure(){}};
+ const synth=window.speechSynthesis;
+ if(!synth||typeof SpeechSynthesisUtterance==='undefined'||typeof fetch!=='function'||typeof Audio==='undefined')return;
+ const proto=Object.getPrototypeOf(synth);
+ const native={speak:synth.speak.bind(synth),cancel:synth.cancel.bind(synth),pause:synth.pause.bind(synth),resume:synth.resume.bind(synth)};
+ const nativeFlag=name=>{try{return !!Object.getOwnPropertyDescriptor(proto,name).get.call(synth)}catch(e){return false}};
+ let cfg=null,info=null,pingAt=0,pinging=null,failures=0,retryAt=0;
+ let queue=[],current=null,serial=0,audio=null;
+ const clips=new Map();
+ const clean=t=>String(t??'').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
+ const usable=t=>!!t&&!!info&&t.length<=(info.max||600)&&/[\p{L}\p{N}]/u.test(t);
+ const japanese=u=>u.lang?/^ja/i.test(u.lang):/[\u3040-\u30ff\u4e00-\u9fff]/.test(u.text||'');
+ const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,Number.isFinite(+v)?+v:1));
+ function setActive(){api.active=!!(cfg&&info&&info.enabled&&Date.now()>=retryAt)}
+ function ping(force){
+  if(!cfg||pinging)return pinging;
+  if(!force&&info&&Date.now()-pingAt<(info.enabled?1800000:120000))return null;
+  pingAt=Date.now();
+  pinging=fetch(cfg.url,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j.enabled==='boolean'){info=j;setActive()}}).catch(()=>{}).finally(()=>{pinging=null});
+  return pinging;
+ }
+ api.configure=c=>{
+  if(!c||typeof c.url!=='string'||typeof c.token!=='string'||!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:\/])/.test(c.url))return;
+  const changed=!cfg||cfg.url!==c.url;
+  cfg={url:c.url,token:c.token};
+  if(changed)info=null;
+  setActive();ping(changed);
+ };
+ addEventListener('message',e=>{const d=e.data;if(d&&d.type==='streamlit:render'&&d.args&&d.args.cm_tts)api.configure(d.args.cm_tts)});
+ function trouble(status){
+  if(status===503){if(info)info.enabled=false;pingAt=Date.now()}
+  else if(status===401||status===429)retryAt=Date.now()+600000;
+  else if(++failures>=3){failures=0;retryAt=Date.now()+120000}
+  setActive();
+  if(retryAt>Date.now())setTimeout(setActive,retryAt-Date.now()+50);
+ }
+ async function sha256(text){
+  if(!(window.crypto&&crypto.subtle))return null;
+  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+ }
+ async function download(text){
+  try{
+   const hash=await sha256(info.voice+'\n'+text).catch(()=>null);
+   if(hash&&info.base){
+    const r=await fetch(info.base+hash+'.mp3').catch(()=>null);
+    if(r&&r.ok){const b=await r.blob();if(b.size>200){failures=0;return URL.createObjectURL(b)}}
+   }
+   const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,token:cfg.token})});
+   if(!r.ok){trouble(r.status);return null}
+   const b=await r.blob();
+   if(b.size<=200){trouble(0);return null}
+   failures=0;return URL.createObjectURL(b);
+  }catch(e){trouble(0);return null}
+ }
+ function load(raw){
+  const text=clean(raw);
+  if(!api.active||!usable(text))return Promise.resolve(null);
+  let p=clips.get(text);
+  if(p){clips.delete(text);clips.set(text,p);return p}
+  p=download(text).then(url=>{if(!url)clips.delete(text);return url});
+  clips.set(text,p);
+  if(clips.size>80){const [old,op]=clips.entries().next().value;clips.delete(old);op.then(u=>{if(u&&!(current&&current.url===u))URL.revokeObjectURL(u)})}
+  return p;
+ }
+ api.prefetch=list=>{
+  if(!api.active)return;
+  (Array.isArray(list)?list:[list]).slice(0,8).forEach(t=>{load(t)});
+ };
+ function fire(u,type,init){
+  let ev=null;
+  const base={utterance:u,charIndex:0,charLength:0,elapsedTime:0,name:''};
+  try{ev=type==='error'?new SpeechSynthesisErrorEvent('error',{...base,...init}):new SpeechSynthesisEvent(type,{...base,...init})}
+  catch(e){
+   ev=new Event(type);
+   for(const [k,v] of Object.entries({...base,...init}))try{Object.defineProperty(ev,k,{value:v})}catch(x){}
+  }
+  try{u.dispatchEvent(ev)}catch(e){}
+ }
+ function stopAudio(){
+  if(!audio)return;
+  audio.onplaying=audio.onended=audio.onerror=null;
+  try{audio.pause()}catch(e){}
+  audio.removeAttribute('src');
+ }
+ function finish(c){
+  clearInterval(c.timer);
+  if(current===c)current=null;
+  pump();
+ }
+ function useNative(c){
+  if(current!==c)return;
+  c.native=true;
+  let guard=null;
+  const done=()=>{clearTimeout(guard);c.u.removeEventListener('end',done);c.u.removeEventListener('error',done);finish(c)};
+  c.u.addEventListener('end',done);c.u.addEventListener('error',done);
+  guard=setTimeout(done,4000+String(c.u.text||'').length*450);
+  try{native.speak(c.u)}catch(e){done()}
+ }
+ function play(c,url){
+  const u=c.u,text=String(u.text||''),a=audio??=new Audio();
+  stopAudio();
+  c.url=url;
+  const rate=clamp(u.rate,.5,3);
+  a.preload='auto';a.src=url;
+  try{a.preservesPitch=true}catch(e){}
+  a.defaultPlaybackRate=rate;a.playbackRate=rate;
+  try{a.volume=clamp(u.volume,0,1)}catch(e){}
+  let last=-1;
+  a.onplaying=()=>{
+   if(current!==c||c.started)return;
+   c.started=true;c.at=performance.now();
+   a.playbackRate=rate;
+   fire(u,'start');
+   c.timer=setInterval(()=>{
+    if(current!==c||!(a.duration>0)||!Number.isFinite(a.duration))return;
+    const i=Math.min(text.length-1,Math.floor(text.length*a.currentTime/a.duration));
+    if(i>last){last=i;fire(u,'boundary',{charIndex:i,charLength:1,name:'word',elapsedTime:(performance.now()-c.at)/1000})}
+   },90);
+  };
+  a.onended=()=>{
+   if(current!==c)return;
+   stopAudio();
+   fire(u,'end',{charIndex:text.length,elapsedTime:(performance.now()-(c.at||performance.now()))/1000});
+   finish(c);
+  };
+  a.onerror=()=>{
+   if(current!==c)return;
+   stopAudio();
+   if(!c.started){useNative(c);return}
+   fire(u,'error',{error:'synthesis-failed'});finish(c);
+  };
+  try{
+   const p=a.play();
+   if(p&&p.catch)p.catch(()=>{if(current===c&&!c.started){stopAudio();useNative(c)}});
+  }catch(e){stopAudio();useNative(c)}
+ }
+ function pump(){
+  if(current||!queue.length)return;
+  const c=current={u:queue.shift(),id:++serial,started:false,native:false,paused:false,timer:null,url:null};
+  if(!api.active){useNative(c);return}
+  let decided=false;
+  const wait=setTimeout(()=>{if(!decided&&current===c){decided=true;useNative(c)}},api.maxWait);
+  load(c.u.text).then(url=>{
+   if(decided||current!==c)return;
+   decided=true;clearTimeout(wait);
+   if(url)play(c,url);else useNative(c);
+  });
+ }
+ synth.speak=function(u){
+  if(cfg)ping(false);
+  if(!(u instanceof SpeechSynthesisUtterance)||!japanese(u)||(!api.active&&!current&&!queue.length))return native.speak(u);
+  queue.push(u);
+  if(api.active)load(u.text);
+  pump();
+ };
+ synth.cancel=function(){
+  const c=current,waiting=queue;
+  queue=[];current=null;serial++;
+  if(c&&!c.native){
+   clearInterval(c.timer);stopAudio();
+   setTimeout(()=>fire(c.u,'error',{error:c.started?'interrupted':'canceled'}),0);
+  }
+  waiting.forEach(u=>setTimeout(()=>fire(u,'error',{error:'canceled'}),0));
+  return native.cancel();
+ };
+ synth.pause=function(){
+  if(current&&!current.native&&current.started&&audio&&!audio.paused){current.paused=true;try{audio.pause()}catch(e){}}
+  return native.pause();
+ };
+ synth.resume=function(){
+  if(current&&!current.native&&current.paused&&audio){current.paused=false;const p=audio.play();if(p&&p.catch)p.catch(()=>{})}
+  return native.resume();
+ };
+ try{
+  Object.defineProperty(synth,'speaking',{configurable:true,get:()=>!!current||nativeFlag('speaking')});
+  Object.defineProperty(synth,'pending',{configurable:true,get:()=>queue.length>0||nativeFlag('pending')});
+  Object.defineProperty(synth,'paused',{configurable:true,get:()=>!!(current&&current.paused)||nativeFlag('paused')});
+ }catch(e){}
+})();"""
+
+_CM_TTS_FAILED_AT = [0.0]
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cm_tts_shared_secret(url, _key):
+    import json as _json, urllib.request as _request
+    headers = {'apikey': _key, 'Accept': 'application/json'}
+    if _key.startswith('eyJ'):
+        headers['Authorization'] = 'Bearer ' + _key
+    request = _request.Request(url + '/rest/v1/chokomana_tts_config?select=secret&limit=1', headers=headers)
+    with _request.urlopen(request, timeout=6) as response:
+        rows = _json.loads(response.read().decode('utf-8'))
+    return str(rows[0]['secret'])
+
+def cm_tts_config(url, key):
+    import hmac as _hmac, hashlib as _hashlib, time as _time
+    from datetime import datetime as _dt, timezone as _tz
+    url = str(url or '').strip().rstrip('/'); key = str(key or '').strip()
+    if not url or not key or _time.time() - _CM_TTS_FAILED_AT[0] < 300:
+        return None
+    try:
+        shared = _cm_tts_shared_secret(url, key)
+    except Exception:
+        _CM_TTS_FAILED_AT[0] = _time.time()
+        return None
+    day = _dt.now(_tz.utc).strftime('%Y-%m-%d')
+    return {'url': url + '/functions/v1/chokomana-tts',
+            'token': _hmac.new(shared.encode(), ('cm-tts:' + day).encode(), _hashlib.sha256).hexdigest()}
+
+
+def _cm_cloud_tts_frontend(frontend):
+    anchor = "function speak(text,{onStart,onEnd,onFailure,onCancel,onPartStart,onPartEnd,onBoundary,immediate=false,required=false}={}){\n stopSpeech();"
+    assert frontend.count(anchor) == 1, "cloud tts anchor"
+    frontend = frontend.replace(anchor, CM_CLOUD_TTS_JS + "\n" + anchor, 1)
+    # 何文かに分けて読むときは、次の文の音声を先に取りに行く（文と文の間で待たせない）。
+    old = " if(!parts.length){onFailure?.('empty');return}\n"
+    assert frontend.count(old) == 1, "cloud tts parts"
+    frontend = frontend.replace(old, old + " window.cmCloudTts?.prefetch(parts);\n", 1)
+    # クラウド音声が使えるときは声をそろえるため、収録音声（反対語の一部だけ）ではなくクラウド音声で読む。
+    old = "const useRecorded=!settings.voice&&"
+    if old in frontend:
+        assert frontend.count(old) == 1, "cloud tts recorded"
+        frontend = frontend.replace(old, "const useRecorded=!window.cmCloudTts?.active&&!settings.voice&&", 1)
+    return frontend
+
 
 KOTOBA_RECORDED_PLAYER = r"""let cmKotobaAudioElement;
 function cmKotobaRecordedAudio(text, settings, handlers) {
@@ -2892,6 +3130,7 @@ def component(source_digest='', asset_stamp=()):
         frontend = frontend.replace("function cmTtsStart(){", "function cmTtsStart(basis){", 1)
         frontend = frontend.replace("observation_basis:'SpeechSynthesisUtterance.onstart'", "observation_basis:basis", 1)
         frontend = frontend.replace("自動（おすすめ）", "自動（収録音声を優先）", 1)
+    frontend = _cm_cloud_tts_frontend(frontend)
     digest = hashlib.sha256(("split-files-v3" + repr([row[2] for row in asset_stamp]) + audio_digest + art_digest + frontend).encode()).hexdigest()[:16]
     folder = Path(tempfile.gettempdir()) / ("chocomana_component_" + digest)
     folder.mkdir(parents=True, exist_ok=True)
@@ -4148,6 +4387,7 @@ def main():
         level=str(preview.get('menu_id') or '').split('.')[-1]
         args['preview_question']={'id':preview['id'],'found':bool(preview.get('found')),'bank_id':str(q.get('id') or str(preview.get('question_id') or '').split(':')[0]),
                                   'question_id':str(preview.get('question_id') or ''),'level':level}
+    args['cm_tts']=cm_tts_config(url,key)
     ai_key=secret('OPENAI_API_KEY')
     args['voice_ai_enabled']=bool(context and ai_key)
     args['voice_ai_result']=st.session_state.get('voice_ai_result')
