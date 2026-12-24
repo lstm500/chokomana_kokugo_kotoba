@@ -3221,6 +3221,17 @@ function cmStartReading(state,openMessage){
 KOTOBA_READING_CHECK_CSS = '.cm-read-box{display:grid;gap:8px;margin:10px 0;padding:12px;border:2px solid #e3b75c;border-radius:14px;background:#fffaf0}.cm-read-box p{margin:0;font-weight:700;text-align:center;line-height:2}.cm-read-meter{height:12px;border-radius:999px;background:#eee3cc;overflow:hidden}.cm-read-meter span{display:block;height:100%;width:0;border-radius:999px;background:#3d8b6d;transition:width .25s}'
 
 
+def _kotoba_keep_session_frontend(frontend):
+    """画面が裏に回っても（別のアプリ・タブへの切り替えなど）中断にせず、戻ったら同じ問題から続ける（2026-12-25）。
+
+    以前は「今日やること」以外から始めた学習だけ、裏に回るとホームへ戻していた。「今日やること」と同じ動きにそろえる。
+    裏にいる間の時間は学習時間に入れない（hidden として分ける）。
+    """
+    old = " if(document.hidden&&view==='play'&&!cmRecorder.plan_item_id)pause();\n else if(document.hidden){"
+    assert frontend.count(old) == 1
+    return frontend.replace(old, " if(document.hidden){", 1)
+
+
 def _kotoba_model_reading_frontend(frontend):
     """メダルチャレンジ（2026-12-24）：問題文のお手本を聞いた直後に、同じ文を自分で声に出して読んでから答える。
 
@@ -3355,6 +3366,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_kentei_frontend(frontend)
     frontend = _stamp_dismiss_frontend(frontend)
     frontend = _kotoba_model_reading_frontend(frontend)
+    frontend = _kotoba_keep_session_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
