@@ -622,7 +622,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.17"
+APP_VERSION = "38.18"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -723,11 +723,13 @@ def save_state(client, profile, state, revision):
 # そこで、読み上げをクラウドの日本語音声（Azure AI Speech。Supabase の Edge Function「chokomana-tts」経由）で行う。
 # ・画面側は speechSynthesis.speak / cancel を包むだけなので、各画面の読み上げ処理（カラオケ表示・速度・聞き終わりの判定）はそのまま動く。
 # ・一度作った音声は Supabase に保存して使い回す（同じ文は2回目から通信1回・Azure の文字数は増えない）。
-# ・音声が取れないとき（未設定・通信失敗・月の上限）は、これまでどおり端末の音声で読む。
+# ・音声が取れないとき（未設定・通信失敗）は、これまでどおり端末の音声で読む。
+# ・無料枠を使い切ったときは新しい音声を作りに行かず、保存済みの文だけクラウド音声、新しい文は端末の音声で読む（来月に自動で戻る）。
 # ・Azure のキーは Supabase 側だけに置く。ここで画面に渡すのは、日替わりの合言葉（キーそのものではない）だけ。
 CM_CLOUD_TTS_JS = r"""/* ちょこまな共通：読み上げをクラウドの日本語音声（Azure、Supabase の chokomana-tts 経由）に切り替える。
    既存の speechSynthesis.speak / cancel をそのまま包むので、各アプリの読み上げ処理は変えない。
-   音声が取れないとき（未設定・通信失敗・上限）は、これまでどおり端末の音声で読む。 v1 */
+   音声が取れないとき（未設定・通信失敗）は、これまでどおり端末の音声で読む。
+   無料枠を使い切ったとき（limited）は新しい音声を作りに行かず、保存済みの文だけクラウド音声、新しい文は端末の音声で読む。 v2 */
 (()=>{
  if(window.cmCloudTts)return;
  const api=window.cmCloudTts={active:false,maxWait:2200,prefetch(){},configure(){}};
@@ -736,7 +738,7 @@ CM_CLOUD_TTS_JS = r"""/* ちょこまな共通：読み上げをクラウドの�
  const proto=Object.getPrototypeOf(synth);
  const native={speak:synth.speak.bind(synth),cancel:synth.cancel.bind(synth),pause:synth.pause.bind(synth),resume:synth.resume.bind(synth)};
  const nativeFlag=name=>{try{return !!Object.getOwnPropertyDescriptor(proto,name).get.call(synth)}catch(e){return false}};
- let cfg=null,info=null,pingAt=0,pinging=null,failures=0,retryAt=0;
+ let cfg=null,info=null,pingAt=0,pinging=null,failures=0,retryAt=0,postAt=0;
  let queue=[],current=null,serial=0,audio=null;
  const clips=new Map();
  const clean=t=>String(t??'').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
@@ -746,7 +748,7 @@ CM_CLOUD_TTS_JS = r"""/* ちょこまな共通：読み上げをクラウドの�
  function setActive(){api.active=!!(cfg&&info&&info.enabled&&Date.now()>=retryAt)}
  function ping(force){
   if(!cfg||pinging)return pinging;
-  if(!force&&info&&Date.now()-pingAt<(info.enabled?1800000:120000))return null;
+  if(!force&&info&&Date.now()-pingAt<(info.enabled?(info.limited?600000:1800000):120000))return null;
   pingAt=Date.now();
   pinging=fetch(cfg.url,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j.enabled==='boolean'){info=j;setActive()}}).catch(()=>{}).finally(()=>{pinging=null});
   return pinging;
@@ -761,7 +763,7 @@ CM_CLOUD_TTS_JS = r"""/* ちょこまな共通：読み上げをクラウドの�
  addEventListener('message',e=>{const d=e.data;if(d&&d.type==='streamlit:render'&&d.args&&d.args.cm_tts)api.configure(d.args.cm_tts)});
  function trouble(status){
   if(status===503){if(info)info.enabled=false;pingAt=Date.now()}
-  else if(status===401||status===429)retryAt=Date.now()+600000;
+  else if(status===401)retryAt=Date.now()+600000;
   else if(++failures>=3){failures=0;retryAt=Date.now()+120000}
   setActive();
   if(retryAt>Date.now())setTimeout(setActive,retryAt-Date.now()+50);
@@ -778,7 +780,15 @@ CM_CLOUD_TTS_JS = r"""/* ちょこまな共通：読み上げをクラウドの�
     const r=await fetch(info.base+hash+'.mp3').catch(()=>null);
     if(r&&r.ok){const b=await r.blob();if(b.size>200){failures=0;return URL.createObjectURL(b)}}
    }
+   // 無料枠を使い切っている間・混み合っている間は、新しい音声を作りに行かない（待たせずに端末の音声で読む）。
+   if(info.limited||Date.now()<postAt)return null;
    const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,token:cfg.token})});
+   if(r.status===429){
+    const j=await r.json().catch(()=>null);
+    if(j&&j.error==='busy')postAt=Date.now()+Math.min(300,Math.max(10,+j.retry||30))*1000;
+    else{info.limited=true;pingAt=Date.now()}
+    return null;
+   }
    if(!r.ok){trouble(r.status);return null}
    const b=await r.blob();
    if(b.size<=200){trouble(0);return null}
