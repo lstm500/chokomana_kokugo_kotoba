@@ -3101,6 +3101,39 @@ def _kotoba_kentei_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_KENTEI_CSS + '</style>', 1)
 
 
+def _kotoba_model_reading_frontend(frontend):
+    """メダルチャレンジ（2026-12-24）：問題文のお手本を聞いた直後に、同じ文を自分で声に出して読んでから答える。
+
+    ・お手本は問題文だけ。答えの候補と長い本文は読まず、自分で読む。
+    ・お手本を最後まで聞くまで答えの受付は始めない。音量ゼロ・音声が使えないときは、従来どおり画面を見て読む。
+    ・メダルの数え方は変えない。学習記録には問題文の読み上げありとして残し、model_reading でお手本の回と分かるようにする。
+    """
+    patches = [
+        ("const CM_INDEPENDENT_READING_PROMPT='メダルチャレンジです。'+CM_INDEPENDENT_READING_CUE;",
+         "const CM_INDEPENDENT_READING_PROMPT='メダルチャレンジです。'+CM_INDEPENDENT_READING_CUE;\n"
+         "const CM_MODEL_READING_INTRO='メダルチャレンジです。おてほんを きいてね。',CM_MODEL_READING_NEXT='こんどは、おなじ もんだいを こえに だして よんでみよう。';\n"
+         "function cmModelReadingTargets(state){return state?.readIndependently?state.speechTargets.filter(x=>!x.choice&&(x.node.classList.contains('question')||x.node.classList.contains('kotoba-question-context'))):[]}"),
+        (" if(state.readIndependently)return [{text:CM_INDEPENDENT_READING_PROMPT,words:[]}];",
+         " if(state.readIndependently){\n"
+         "  const model=cmQuestionSpeech({speechTargets:cmModelReadingTargets(state)});\n"
+         "  return model.length?[{text:CM_MODEL_READING_INTRO,words:[]},...model,{text:CM_MODEL_READING_NEXT,words:[]}]:[{text:CM_INDEPENDENT_READING_PROMPT,words:[]}];\n }"),
+        ("if (!state.answerReady && !state.readIndependently) kotobaWriteText(state.status,'さいごまで きいてから、こたえてね。');",
+         "const cmModel=cmModelReadingTargets(state).length>0;\n"
+         " if (!state.answerReady && (cmModel || !state.readIndependently)) kotobaWriteText(state.status,cmModel?'おてほんを きいてね。':'さいごまで きいてから、こたえてね。');"),
+        ("if (!state.readIndependently) cmRecordQuestionAudio('started');", "if (cmModel || !state.readIndependently) cmRecordQuestionAudio('started');"),
+        ("if (!state.readIndependently) cmRecordQuestionAudio('completed');",
+         "if (cmModel || !state.readIndependently) cmRecordQuestionAudio('completed');\n"
+         "   if (cmModel && !state.modelLogged) {state.modelLogged=true;cmEmit('learning_activity',{activity_type:'model_reading',substep_id:null,result:'heard_question_before_reading_aloud',observation_basis:'question_audio_completed'},cmCurrentOccurrence());}"),
+        ("cmOpenQuestionAnswers(state,state.readIndependently?CM_INDEPENDENT_READING_CUE+' そのあと、こたえを いってね。':",
+         "cmOpenQuestionAnswers(state,state.readIndependently?(cmModel?CM_MODEL_READING_NEXT:CM_INDEPENDENT_READING_CUE)+' そのあと、こたえを いってね。':"),
+        ("readIndependently?'案内をもう一度聞く':", "readIndependently?'お手本をもう一度聞く':"),
+    ]
+    for before, after in patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
+    return frontend
+
+
 def _stamp_dismiss_frontend(frontend):
     """みまもりから届いた応援スタンプ：押したら消す（この端末で覚える）。「全体」あては送ってから1日で自動的に消す。
 
@@ -3194,6 +3227,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_summary_frontend(frontend)
     frontend = _kotoba_kentei_frontend(frontend)
     frontend = _stamp_dismiss_frontend(frontend)
+    frontend = _kotoba_model_reading_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
