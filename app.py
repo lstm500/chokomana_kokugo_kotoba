@@ -1003,7 +1003,8 @@ const cmTextFixSpans=Object.create(null);for(const k in CM_TEXT_FIX){const f=CM_
 const cmDisplayTextBase=displayText;
 displayText=function(value,question=null){const r=cmDisplayTextBase(value,question);return Object.hasOwn(CM_TEXT_FIX,r)?CM_TEXT_FIX[r][0]:r};
 const cmRubyPlainSpansBase=cmRubyPlainSpans;
-cmRubyPlainSpans=function(text){return cmTextFixSpans[text]||cmRubyPlainSpansBase(text)};
+// 「金メダル」の「金」は「きん」と読む（語の辞書では「金」1字は「かね」）。
+cmRubyPlainSpans=function(text){const s=cmTextFixSpans[text]||cmRubyPlainSpansBase(text);return text.includes('金メダル')?s.map(([a,b,r])=>b-a===1&&text.startsWith('金メダル',a)?[a,b,'きん']:[a,b,r]):s};
 """
 
 
