@@ -3102,7 +3102,7 @@ def _kotoba_kentei_frontend(frontend):
 
 
 # メダルチャレンジ：お手本のあと、問題文を声に出して読めたかをマイクで確かめる（2026-12-25）。
-# ・文は区切らない。長い文も1回押すだけで最後まで読める（息つぎでブラウザの聞き取りが切れたら、自動でつないで続きから聞く）。
+# ・文は区切らない（区切るのは短文読解の長い本文だけ）。長い文も1回押すだけで最後まで読める（息つぎでブラウザの聞き取りが切れたら、自動でつないで続きから聞く）。
 # ・問題文の読みと聞こえた言葉を順番に比べ、6割合えば合格。機械の聞き間違いで進めなくならないよう、2回目は合わなくても先へ進む。
 # ・メダルには影響しない。学習記録 question_reading_check に合った割合・回数を残す（録音と聞こえた文は残さない）。
 # ・マイクが使えないとき・音声認識のないブラウザでは、確かめずに答えへ進む。
@@ -3129,29 +3129,78 @@ function cmReadScore(state,text){
  const x=state.readExpected;
  return Math.max(cmReadCoverage(x.kana,cmToKana(text,state.question).slice(0,900)),cmReadCoverage(x.plain,cmReadPlain(text).slice(0,900)));
 }
-// お手本が終わったら、答えの受付の前に「読む」を入れる。
-function cmStartReading(state,openMessage){
- const targets=cmModelReadingTargets(state),R=window.SpeechRecognition||window.webkitSpeechRecognition;
- const open=()=>cmOpenQuestionAnswers(state,openMessage);
- if(state.answerReady||!targets.length||!R||state.session.cmReadIndex===state.index){open();return}
- state.readExpected??={
+// 読む順番。短文読解は、文脈が分かるように本文を先に読み、そのあと質問を読む（2026-12-25）。
+// ・短い本文は一度に読む。CM_READ_CHUNKより長い本文だけ、文の切れ目で分ける（文の途中では切らない）。
+// ・同じ本文の2問目では、本文は読み直さず質問だけにする。
+const CM_READ_CHUNK=70;
+function cmReadSteps(state){
+ if(state.readSteps)return state.readSteps;
+ const targets=cmModelReadingTargets(state),steps=[],s=state.session,pid=state.question.passage_id||state.question.passage;
+ const passage=state.question.kind==='reading'?state.speechTargets.find(x=>!x.choice&&x.node.classList.contains('reading-passage')):null;
+ if(passage&&targets.length&&!(s.cmReadPassage?.id===pid&&s.cmReadPassage.index<state.index)){
+  s.cmReadPassage={id:pid,index:state.index};
+  const parts=cmQuestionSpeech({speechTargets:[passage]});
+  const split=cmReadKana(passage.node,state.question).split(/[。！？]+/).filter(x=>x.trim());
+  const rows=parts.map((part,i)=>({part,kana:cmToKana(parts.length===split.length?split[i]:part.text,state.question),plain:cmReadPlain(part.text)}));
+  const total=rows.reduce((n,x)=>n+x.kana.length,0),count=Math.max(1,Math.ceil(total/CM_READ_CHUNK));
+  let step=null,used=0;
+  for(const row of rows){
+   if(!step||used>=total/count*steps.length-row.kana.length/2){step={kind:'passage',node:passage.node,parts:[],kana:'',plain:''};steps.push(step)}
+   step.parts.push(row.part);step.kana+=row.kana;step.plain+=row.plain;used+=row.kana.length;
+  }
+ }
+ if(targets.length)steps.push({kind:'question',node:targets.at(-1).node,parts:cmQuestionSpeech({speechTargets:targets}),
   kana:targets.map(x=>cmReadKana(x.node,state.question)).join(''),
-  plain:targets.map(x=>cmReadPlain(cmSpeechBaseCharacters(x.node).map(c=>c.text).join('').replaceAll('空欄',''))).join(''),
- };
- if(state.readExpected.kana.length<4){open();return}
+  plain:targets.map(x=>cmReadPlain(cmSpeechBaseCharacters(x.node).map(c=>c.text).join('').replaceAll('空欄',''))).join('')});
+ state.readStep=Math.min(s.cmReadAt?.index===state.index?s.cmReadAt.step:0,Math.max(0,steps.length-1));
+ return state.readSteps=steps;
+}
+function cmReadStepNow(state){return cmReadSteps(state)[state.readStep]||null}
+// お手本の読み上げ：いまの段の文だけを読む。
+function cmReadModelParts(state){
+ const steps=cmReadSteps(state),step=steps[state.readStep];if(!step)return [];
+ const intro=state.readStep===0?CM_MODEL_READING_INTRO:step.kind==='question'?'つぎは、質問だよ。お手本を聞いてね。':'つづきの お手本を聞いてね。';
+ return [{text:intro,words:[]},...step.parts,{text:step.kind==='passage'?'今度は、同じ文を声に出して読んでみよう。':CM_MODEL_READING_NEXT,words:[]}];
+}
+// いま読む文に色をつける（本文がある問題だけ）。
+function cmReadMark(state){
+ const highlights=window.CSS?.highlights;if(!highlights||typeof Highlight==='undefined')return;
+ highlights.delete('cm-read-step');
+ const steps=state?cmReadSteps(state):[];if(steps.length<2||state.answerReady)return;
+ const words=steps[state.readStep].parts.flatMap(x=>x.words).filter(x=>x?.first&&x.last);if(!words.length)return;
+ try{const range=document.createRange();range.setStart(words[0].first.node,words[0].first.from);range.setEnd(words.at(-1).last.node,words.at(-1).last.to);
+  const mark=new Highlight(range);mark.priority=-1;highlights.set('cm-read-step',mark)}catch(e){}
+}
+// お手本が終わったら、答えの受付の前に「読む」を入れる。
+function cmStartReading(state,openMessage,cancelled=false){
+ const step=cmReadStepNow(state),last=!step||state.readStep>=state.readSteps.length-1,R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ const next=()=>{state.readStep++;state.session.cmReadAt={index:state.index,step:state.readStep};state.readExpected=null;state.readTries=0;state.readBox?.remove();persist();cmReadRequiredQuestion()};
+ const open=()=>{cmReadMark(null);cmOpenQuestionAnswers(state,openMessage)};
+ if(state.answerReady||!step||state.session.cmReadIndex===state.index){open();return}
+ if(!R||state.readNoMic||step.kana.length<4){
+  if(last)open();
+  else if(cancelled)kotobaWriteText(state.status,'「お[[手本|てほん]]をもう[[一度|いちど]][[聞|き]]く」を[[押|お]]してね。');
+  else next();
+  return;
+ }
+ state.readExpected??={kana:step.kana,plain:step.plain};
  state.readTries??=0;
- kotobaWriteText(state.status,'こんどは、[[同|おな]]じ[[問題|もんだい]]を[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。');
+ cmReadMark(state);
+ const cue=step.kind==='passage'?(state.readSteps.length>2?'こんどは、[[色|いろ]]のついた[[文|ぶん]]を[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。':'こんどは、この[[文章|ぶんしょう]]を[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。'):'こんどは、[[同|おな]]じ[[問題|もんだい]]を[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。';
+ kotobaWriteText(state.status,cue);
  if(state.readBox?.isConnected)return;
  const box=state.readBox=el('div',{class:'cm-read-box'}),note=el('p',{role:'status'}),bar=el('span',{}),meter=el('div',{class:'cm-read-meter','aria-hidden':'true'},[bar]);
  note.hidden=true;meter.hidden=true;
  const say=text=>{note.hidden=!text;kotobaWriteText(note,text||'')};
+ if(step.kind==='passage')say(cue);
  const button=btn('🎤 マイクで [[読|よ]]む',()=>{if(cmAnswerRecognition?.reading){cmAnswerRecognition.finish();return}if(cmAudioIsCurrent(state)&&!state.answerReady)listen()},'primary wide');
- box.append(button,meter,note);state.status.after(box);
+ box.append(button,meter,note);(step.kind==='passage'?step.node:state.status).after(box);
  const log=(status,run,score)=>{try{cmEmit('learning_activity',{activity_type:'question_reading_check',substep_id:null,
-  result:{status,attempt:state.readTries,matched_percent:Math.round(score*100),expected_length:state.readExpected.kana.length,seconds:Math.round((Date.now()-run.began)/1000),restarts:run.restarts},
+  result:{status,part:step.kind,step:state.readStep+1,steps:state.readSteps.length,attempt:state.readTries,matched_percent:Math.round(score*100),expected_length:state.readExpected.kana.length,seconds:Math.round((Date.now()-run.began)/1000),restarts:run.restarts},
   observation_basis:'browser_speech_recognition'},cmCurrentOccurrence())}catch(e){}};
  const proceed=message=>{
-  state.session.cmReadIndex=state.index;persist();box.remove();
+  if(!last){next();return}
+  state.session.cmReadIndex=state.index;persist();box.remove();cmReadMark(null);
   cmOpenQuestionAnswers(state,message);
   if(speechConfig().volume>0)speak(cmPlainReading(message),{});
  };
@@ -3170,7 +3219,7 @@ function cmStartReading(state,openMessage){
    const passed=run.score>=CM_READ_PASS;
    cmStopAnswerRecognition();
    log(passed?'read':status,run,run.score);
-   if(status==='mic_error'&&!passed){proceed('マイクが[[使|つか]]えないので、このまま[[答|こた]]えてね。');return}
+   if(status==='mic_error'&&!passed){state.readNoMic=true;proceed('マイクが[[使|つか]]えないので、このまま[[答|こた]]えてね。');return}
    if(passed){proceed('[[読|よ]]めたね！ [[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。');return}
    if(state.readTries>=CM_READ_TRIES){proceed('[[読|よ]]んでくれてありがとう。[[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。');return}
    say(status==='no_speech'?'[[聞|き]]こえなかったよ。もう[[一度|いちど]]、[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。':'もう[[一度|いちど]]、[[最後|さいご]]まで[[読|よ]]んでみよう。');
@@ -3218,7 +3267,7 @@ function cmStartReading(state,openMessage){
  }
 }
 """
-KOTOBA_READING_CHECK_CSS = '.cm-read-box{display:grid;gap:8px;margin:10px 0;padding:12px;border:2px solid #e3b75c;border-radius:14px;background:#fffaf0}.cm-read-box p{margin:0;font-weight:700;text-align:center;line-height:2}.cm-read-meter{height:12px;border-radius:999px;background:#eee3cc;overflow:hidden}.cm-read-meter span{display:block;height:100%;width:0;border-radius:999px;background:#3d8b6d;transition:width .25s}'
+KOTOBA_READING_CHECK_CSS = '::highlight(cm-read-step){background:#fff0b8}.cm-read-box{display:grid;gap:8px;margin:10px 0;padding:12px;border:2px solid #e3b75c;border-radius:14px;background:#fffaf0}.cm-read-box p{margin:0;font-weight:700;text-align:center;line-height:2}.cm-read-meter{height:12px;border-radius:999px;background:#eee3cc;overflow:hidden}.cm-read-meter span{display:block;height:100%;width:0;border-radius:999px;background:#3d8b6d;transition:width .25s}'
 
 
 def _kotoba_keep_session_frontend(frontend):
@@ -3235,7 +3284,7 @@ def _kotoba_keep_session_frontend(frontend):
 def _kotoba_model_reading_frontend(frontend):
     """メダルチャレンジ（2026-12-24）：問題文のお手本を聞いた直後に、同じ文を自分で声に出して読んでから答える。
 
-    ・お手本は問題文だけ。答えの候補と長い本文は読まず、自分で読む。
+    ・お手本は問題文だけ（答えの候補は自分で読む）。短文読解は、本文→質問の順に、お手本を聞いて読む。
     ・お手本を最後まで聞くまで答えの受付は始めない。音量ゼロ・音声が使えないときは、従来どおり画面を見て読む。
     ・メダルの数え方は変えない。学習記録には問題文の読み上げありとして残し、model_reading でお手本の回と分かるようにする。
     """
@@ -3246,10 +3295,10 @@ def _kotoba_model_reading_frontend(frontend):
          "function cmModelReadingTargets(state){return state?.readIndependently?state.speechTargets.filter(x=>!x.choice&&(x.node.classList.contains('question')||x.node.classList.contains('kotoba-question-context'))):[]}"),
         (" if(state.readIndependently)return [{text:CM_INDEPENDENT_READING_PROMPT,words:[]}];",
          " if(state.readIndependently){\n"
-         "  const model=cmQuestionSpeech({speechTargets:cmModelReadingTargets(state)});\n"
-         "  return model.length?[{text:CM_MODEL_READING_INTRO,words:[]},...model,{text:CM_MODEL_READING_NEXT,words:[]}]:[{text:CM_INDEPENDENT_READING_PROMPT,words:[]}];\n }"),
+         "  const model=cmReadModelParts(state);\n"
+         "  return model.length?model:[{text:CM_INDEPENDENT_READING_PROMPT,words:[]}];\n }"),
         ("if (!state.answerReady && !state.readIndependently) kotobaWriteText(state.status,'さいごまで きいてから、こたえてね。');",
-         "const cmModel=cmModelReadingTargets(state).length>0;\n"
+         "const cmModel=cmModelReadingTargets(state).length>0;if(state.readIndependently)cmReadMark(state);\n"
          " if (!state.answerReady && (cmModel || !state.readIndependently)) kotobaWriteText(state.status,cmModel?'おてほんを きいてね。':'さいごまで きいてから、こたえてね。');"),
         ("if (!state.readIndependently) cmRecordQuestionAudio('started');", "if (cmModel || !state.readIndependently) cmRecordQuestionAudio('started');"),
         ("if (!state.readIndependently) cmRecordQuestionAudio('completed');",
@@ -3259,7 +3308,7 @@ def _kotoba_model_reading_frontend(frontend):
          "(state.readIndependently?cmStartReading:cmOpenQuestionAnswers)(state,state.readIndependently?(cmModel?CM_MODEL_READING_NEXT:CM_INDEPENDENT_READING_CUE)+' そのあと、こたえを いってね。':"),
         ("  cmOpenQuestionAnswers(state,state.readIndependently?CM_INDEPENDENT_READING_CUE:'音量はゼロです。",
          "  (state.readIndependently?cmStartReading:cmOpenQuestionAnswers)(state,state.readIndependently?CM_INDEPENDENT_READING_CUE:'音量はゼロです。"),
-        ("     cmOpenQuestionAnswers(state,CM_INDEPENDENT_READING_CUE);", "     cmStartReading(state,CM_INDEPENDENT_READING_CUE);"),
+        ("     cmOpenQuestionAnswers(state,CM_INDEPENDENT_READING_CUE);", "     cmStartReading(state,CM_INDEPENDENT_READING_CUE,true);"),
         ("   cmOpenQuestionAnswers(state,state.readIndependently ? CM_INDEPENDENT_READING_CUE :",
          "   (state.readIndependently?cmStartReading:cmOpenQuestionAnswers)(state,state.readIndependently ? CM_INDEPENDENT_READING_CUE :"),
         ("function cmReadRequiredQuestion() {", KOTOBA_READING_CHECK_JS + "function cmReadRequiredQuestion() {"),
