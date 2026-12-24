@@ -3107,7 +3107,7 @@ def _kotoba_kentei_frontend(frontend):
 
 
 # メダルチャレンジ：お手本のあと、問題文を声に出して読めたかをマイクで確かめる（2026-12-25）。
-# ・文は区切らない（区切るのは短文読解の長い本文だけ）。長い文も1回押すだけで最後まで読める（息つぎでブラウザの聞き取りが切れたら、自動でつないで続きから聞く）。
+# ・文は区切らない（区切るのは短文読解・要約の長い本文だけ）。長い文も1回押すだけで最後まで読める（息つぎでブラウザの聞き取りが切れたら、自動でつないで続きから聞く）。
 # ・問題文の読みと聞こえた言葉を順番に比べ、6割合えば合格。機械の聞き間違いで進めなくならないよう、2回目は合わなくても先へ進む。
 # ・メダルには影響しない。学習記録 question_reading_check に合った割合・回数を残す（録音と聞こえた文は残さない）。
 # ・マイクが使えないとき・音声認識のないブラウザでは、確かめずに答えへ進む。
@@ -3134,14 +3134,23 @@ function cmReadScore(state,text){
  const x=state.readExpected;
  return Math.max(cmReadCoverage(x.kana,cmToKana(text,state.question).slice(0,900)),cmReadCoverage(x.plain,cmReadPlain(text).slice(0,900)));
 }
-// 読む順番。短文読解は、文脈が分かるように本文を先に読み、そのあと質問を読む（2026-12-25）。
+// 読む順番。短文読解と内容の要約は、文脈が分かるように本文を先に読み、そのあと質問を読む（2026-12-25）。
 // ・短い本文は一度に読む。CM_READ_CHUNKより長い本文だけ、文の切れ目で分ける（文の途中では切らない）。
 // ・同じ本文の2問目では、本文は読み直さず質問だけにする。
 const CM_READ_CHUNK=70;
+// 本文。要約の2問目は読み上げの対象から外れているので、画面の本文から作る。
+function cmReadPassageTarget(state){
+ const q=state.question;if(!['reading','summary'].includes(q.kind))return null;
+ const found=state.speechTargets.find(x=>!x.choice&&x.node.classList.contains('reading-passage'));if(found)return found;
+ const node=root.querySelector('.reading-passage'),text=cmSmSegmented(q)?cmSmSource(q):q.passage;
+ return node&&text?{node,speech:cmNaturalSpeech(text,q),splitSentences:true}:null;
+}
+// 読み終わったあとの案内。要約のタップ問題では、その操作を伝える。
+function cmReadAnswerCue(q){return cmSmCustom(q)?CM_SM_UI_CUE[q.ui]||'':'[[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。'}
 function cmReadSteps(state){
  if(state.readSteps)return state.readSteps;
  const targets=cmModelReadingTargets(state),steps=[],s=state.session,pid=state.question.passage_id||state.question.passage;
- const passage=state.question.kind==='reading'?state.speechTargets.find(x=>!x.choice&&x.node.classList.contains('reading-passage')):null;
+ const passage=cmReadPassageTarget(state);
  if(passage&&targets.length&&!(s.cmReadPassage?.id===pid&&s.cmReadPassage.index<state.index)){
   s.cmReadPassage={id:pid,index:state.index};
   const parts=cmQuestionSpeech({speechTargets:[passage]});
@@ -3180,7 +3189,7 @@ function cmReadMark(state){
 function cmStartReading(state,openMessage,cancelled=false){
  const step=cmReadStepNow(state),last=!step||state.readStep>=state.readSteps.length-1,R=window.SpeechRecognition||window.webkitSpeechRecognition;
  const next=()=>{state.readStep++;state.session.cmReadAt={index:state.index,step:state.readStep};state.readExpected=null;state.readTries=0;state.readBox?.remove();persist();cmReadRequiredQuestion()};
- const open=()=>{cmReadMark(null);cmOpenQuestionAnswers(state,openMessage)};
+ const open=()=>{cmReadMark(null);cmOpenQuestionAnswers(state,cmSmCustom(state.question)?cmReadAnswerCue(state.question):openMessage)};
  if(state.answerReady||!step||state.session.cmReadIndex===state.index){open();return}
  if(!R||state.readNoMic||step.kana.length<4){
   if(last)open();
@@ -3209,7 +3218,7 @@ function cmStartReading(state,openMessage,cancelled=false){
   cmOpenQuestionAnswers(state,message);
   if(speechConfig().volume>0)speak(cmPlainReading(message),{});
  };
- function cmPlainReading(text){return text.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$1')}
+ function cmPlainReading(text){return text.replaceAll('🎤','マイク').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$1')}
  function listen(){
   stopSpeech();cmStopAnswerRecognition();
   state.readTries++;
@@ -3224,9 +3233,9 @@ function cmStartReading(state,openMessage,cancelled=false){
    const passed=run.score>=CM_READ_PASS;
    cmStopAnswerRecognition();
    log(passed?'read':status,run,run.score);
-   if(status==='mic_error'&&!passed){state.readNoMic=true;proceed('マイクが[[使|つか]]えないので、このまま[[答|こた]]えてね。');return}
-   if(passed){proceed('[[読|よ]]めたね！ [[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。');return}
-   if(state.readTries>=CM_READ_TRIES){proceed('[[読|よ]]んでくれてありがとう。[[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。');return}
+   if(status==='mic_error'&&!passed){state.readNoMic=true;proceed('マイクが[[使|つか]]えないので、このまま[[答|こた]]えてね。'+(cmSmCustom(state.question)?cmReadAnswerCue(state.question):''));return}
+   if(passed){proceed('[[読|よ]]めたね！ '+cmReadAnswerCue(state.question));return}
+   if(state.readTries>=CM_READ_TRIES){proceed('[[読|よ]]んでくれてありがとう。'+cmReadAnswerCue(state.question));return}
    say(status==='no_speech'?'[[聞|き]]こえなかったよ。もう[[一度|いちど]]、[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。':'もう[[一度|いちど]]、[[最後|さいご]]まで[[読|よ]]んでみよう。');
    if(speechConfig().volume>0)speak(cmPlainReading(note.textContent&&status==='no_speech'?'聞こえなかったよ。もう一度、声に出して読んでみよう。':'もう一度、最後まで読んでみよう。'),{});
   };
@@ -3289,7 +3298,7 @@ def _kotoba_keep_session_frontend(frontend):
 def _kotoba_model_reading_frontend(frontend):
     """メダルチャレンジ（2026-12-24）：問題文のお手本を聞いた直後に、同じ文を自分で声に出して読んでから答える。
 
-    ・お手本は問題文だけ（答えの候補は自分で読む）。短文読解は、本文→質問の順に、お手本を聞いて読む。
+    ・お手本は問題文だけ（答えの候補は自分で読む）。短文読解と内容の要約は、本文→質問の順に、お手本を聞いて読む。
     ・お手本を最後まで聞くまで答えの受付は始めない。音量ゼロ・音声が使えないときは、従来どおり画面を見て読む。
     ・メダルの数え方は変えない。学習記録には問題文の読み上げありとして残し、model_reading でお手本の回と分かるようにする。
     """
