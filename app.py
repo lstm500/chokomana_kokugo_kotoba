@@ -3101,6 +3101,126 @@ def _kotoba_kentei_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_KENTEI_CSS + '</style>', 1)
 
 
+# メダルチャレンジ：お手本のあと、問題文を声に出して読めたかをマイクで確かめる（2026-12-25）。
+# ・文は区切らない。長い文も1回押すだけで最後まで読める（息つぎでブラウザの聞き取りが切れたら、自動でつないで続きから聞く）。
+# ・問題文の読みと聞こえた言葉を順番に比べ、6割合えば合格。機械の聞き間違いで進めなくならないよう、2回目は合わなくても先へ進む。
+# ・メダルには影響しない。学習記録 question_reading_check に合った割合・回数を残す（録音と聞こえた文は残さない）。
+# ・マイクが使えないとき・音声認識のないブラウザでは、確かめずに答えへ進む。
+KOTOBA_READING_CHECK_JS = r"""
+const CM_READ_PASS=.6,CM_READ_FULL=.9,CM_READ_TRIES=2;
+function cmReadKana(node,question){
+ const copy=node.cloneNode(true);
+ copy.querySelectorAll('ruby').forEach(ruby=>{ruby.textContent=[...ruby.querySelectorAll('rt')].map(rt=>rt.textContent).join('')||ruby.textContent});
+ return cmToKana(copy.textContent,question);
+}
+function cmReadPlain(value){return String(value||'').normalize('NFKC').replace(/[^\p{L}\p{N}]/gu,'')}
+// 問題文のうち、聞こえた言葉と同じ順番で合っている文字の割合。
+function cmReadCoverage(expected,heard){
+ if(!expected.length||!heard.length)return 0;
+ let prev=new Uint16Array(heard.length+1);
+ for(let i=1;i<=expected.length;i++){
+  const row=new Uint16Array(heard.length+1);
+  for(let j=1;j<=heard.length;j++)row[j]=expected[i-1]===heard[j-1]?prev[j-1]+1:Math.max(prev[j],row[j-1]);
+  prev=row;
+ }
+ return prev[heard.length]/expected.length;
+}
+function cmReadScore(state,text){
+ const x=state.readExpected;
+ return Math.max(cmReadCoverage(x.kana,cmToKana(text,state.question).slice(0,900)),cmReadCoverage(x.plain,cmReadPlain(text).slice(0,900)));
+}
+// お手本が終わったら、答えの受付の前に「読む」を入れる。
+function cmStartReading(state,openMessage){
+ const targets=cmModelReadingTargets(state),R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ const open=()=>cmOpenQuestionAnswers(state,openMessage);
+ if(state.answerReady||!targets.length||!R||state.session.cmReadIndex===state.index){open();return}
+ state.readExpected??={
+  kana:targets.map(x=>cmReadKana(x.node,state.question)).join(''),
+  plain:targets.map(x=>cmReadPlain(cmSpeechBaseCharacters(x.node).map(c=>c.text).join('').replaceAll('空欄',''))).join(''),
+ };
+ if(state.readExpected.kana.length<4){open();return}
+ state.readTries??=0;
+ kotobaWriteText(state.status,'こんどは、[[同|おな]]じ[[問題|もんだい]]を[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。');
+ if(state.readBox?.isConnected)return;
+ const box=state.readBox=el('div',{class:'cm-read-box'}),note=el('p',{role:'status'}),bar=el('span',{}),meter=el('div',{class:'cm-read-meter','aria-hidden':'true'},[bar]);
+ note.hidden=true;meter.hidden=true;
+ const say=text=>{note.hidden=!text;kotobaWriteText(note,text||'')};
+ const button=btn('🎤 マイクで [[読|よ]]む',()=>{if(cmAnswerRecognition?.reading){cmAnswerRecognition.finish();return}if(cmAudioIsCurrent(state)&&!state.answerReady)listen()},'primary wide');
+ box.append(button,meter,note);state.status.after(box);
+ const log=(status,run,score)=>{try{cmEmit('learning_activity',{activity_type:'question_reading_check',substep_id:null,
+  result:{status,attempt:state.readTries,matched_percent:Math.round(score*100),expected_length:state.readExpected.kana.length,seconds:Math.round((Date.now()-run.began)/1000),restarts:run.restarts},
+  observation_basis:'browser_speech_recognition'},cmCurrentOccurrence())}catch(e){}};
+ const proceed=message=>{
+  state.session.cmReadIndex=state.index;persist();box.remove();
+  cmOpenQuestionAnswers(state,message);
+  if(speechConfig().volume>0)speak(cmPlainReading(message),{});
+ };
+ function cmPlainReading(text){return text.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$1')}
+ function listen(){
+  stopSpeech();cmStopAnswerRecognition();
+  state.readTries++;
+  const run={began:Date.now(),heardAt:0,past:'',now:'',score:0,restarts:0,quick:0,ending:0,over:false};
+  const limit=Math.min(150000,Math.max(45000,25000+state.readExpected.kana.length*700));
+  const active={reading:true,engine:null,retryTimer:null,engineTimer:null,idle(){run.over=true;clearInterval(tick);if(box.isConnected){button.classList.remove('cm-mic-live');kotobaWriteText(button,'🎤 マイクで [[読|よ]]む');meter.hidden=true}},
+   finish(){if(run.ending)return;run.ending=Date.now();say('[[聞|き]]いた[[言葉|ことば]]を[[確|たし]]かめているよ。');try{active.engine?.stop()}catch(e){}}};
+  const mine=()=>cmAnswerRecognition===active&&!run.over;
+  const end=status=>{
+   if(!mine())return;
+   if(run.past||run.now)run.score=Math.max(run.score,cmReadScore(state,run.past+run.now));
+   const passed=run.score>=CM_READ_PASS;
+   cmStopAnswerRecognition();
+   log(passed?'read':status,run,run.score);
+   if(status==='mic_error'&&!passed){proceed('マイクが[[使|つか]]えないので、このまま[[答|こた]]えてね。');return}
+   if(passed){proceed('[[読|よ]]めたね！ [[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。');return}
+   if(state.readTries>=CM_READ_TRIES){proceed('[[読|よ]]んでくれてありがとう。[[答|こた]]えの[[言葉|ことば]]を[[話|はな]]してね。');return}
+   say(status==='no_speech'?'[[聞|き]]こえなかったよ。もう[[一度|いちど]]、[[声|こえ]]に[[出|だ]]して[[読|よ]]んでみよう。':'もう[[一度|いちど]]、[[最後|さいご]]まで[[読|よ]]んでみよう。');
+   if(speechConfig().volume>0)speak(cmPlainReading(note.textContent&&status==='no_speech'?'聞こえなかったよ。もう一度、声に出して読んでみよう。':'もう一度、最後まで読んでみよう。'),{});
+  };
+  const update=()=>{
+   run.score=Math.max(run.score,cmReadScore(state,run.past+run.now));
+   bar.style.width=Math.min(100,Math.round(run.score/CM_READ_FULL*100))+'%';
+  };
+  function connect(){
+   if(!mine())return;
+   const engine=new R(),started=Date.now();active.engine=engine;
+   engine.lang='ja-JP';engine.continuous=true;engine.interimResults=true;engine.maxAlternatives=1;
+   const own=()=>mine()&&active.engine===engine;
+   engine.onresult=event=>{
+    if(!own())return;
+    const text=Array.from(event.results,result=>result[0]?.transcript||'').join('');
+    if(text===run.now)return;
+    run.now=text;run.heardAt=Date.now();update();
+   };
+   engine.onerror=event=>{if(own()&&['not-allowed','audio-capture','service-not-allowed','language-not-supported'].includes(event.error))end('mic_error')};
+   engine.onend=()=>{
+    if(!own())return;
+    // 息つぎなどで切れた分は取っておき、続きを聞く。
+    run.past+=run.now;run.now='';active.engine=null;
+    if(run.ending){end(run.past?'not_matched':'no_speech');return}
+    run.quick=Date.now()-started<400?run.quick+1:0;
+    if(run.quick>=5){end('mic_error');return}
+    run.restarts++;active.retryTimer=setTimeout(connect,run.quick?300:60);
+   };
+   try{engine.start()}catch(e){end('mic_error')}
+  }
+  const tick=setInterval(()=>{
+   if(!mine()){clearInterval(tick);return}
+   const now=Date.now(),quiet=now-(run.heardAt||run.began);
+   if(run.ending){if(now-run.ending>1800)end(run.past||run.now?'not_matched':'no_speech');return}
+   if(run.heardAt?(run.score>=CM_READ_FULL&&quiet>700)||(run.score>=CM_READ_PASS&&quiet>4500)||quiet>12000:quiet>18000)end(run.heardAt?'not_matched':'no_speech');
+   else if(now-run.began>limit)end('not_matched');
+  },250);
+  cmAnswerRecognition=active;
+  button.classList.add('cm-mic-live');kotobaWriteText(button,'[[読|よ]]み[[終|お]]わったよ');
+  meter.hidden=false;bar.style.width='0%';
+  say('[[聞|き]]いているよ。[[最後|さいご]]まで、[[続|つづ]]けて[[読|よ]]んでね。');
+  connect();
+ }
+}
+"""
+KOTOBA_READING_CHECK_CSS = '.cm-read-box{display:grid;gap:8px;margin:10px 0;padding:12px;border:2px solid #e3b75c;border-radius:14px;background:#fffaf0}.cm-read-box p{margin:0;font-weight:700;text-align:center;line-height:2}.cm-read-meter{height:12px;border-radius:999px;background:#eee3cc;overflow:hidden}.cm-read-meter span{display:block;height:100%;width:0;border-radius:999px;background:#3d8b6d;transition:width .25s}'
+
+
 def _kotoba_model_reading_frontend(frontend):
     """メダルチャレンジ（2026-12-24）：問題文のお手本を聞いた直後に、同じ文を自分で声に出して読んでから答える。
 
@@ -3125,11 +3245,18 @@ def _kotoba_model_reading_frontend(frontend):
          "if (cmModel || !state.readIndependently) cmRecordQuestionAudio('completed');\n"
          "   if (cmModel && !state.modelLogged) {state.modelLogged=true;cmEmit('learning_activity',{activity_type:'model_reading',substep_id:null,result:'heard_question_before_reading_aloud',observation_basis:'question_audio_completed'},cmCurrentOccurrence());}"),
         ("cmOpenQuestionAnswers(state,state.readIndependently?CM_INDEPENDENT_READING_CUE+' そのあと、こたえを いってね。':",
-         "cmOpenQuestionAnswers(state,state.readIndependently?(cmModel?CM_MODEL_READING_NEXT:CM_INDEPENDENT_READING_CUE)+' そのあと、こたえを いってね。':"),
+         "(state.readIndependently?cmStartReading:cmOpenQuestionAnswers)(state,state.readIndependently?(cmModel?CM_MODEL_READING_NEXT:CM_INDEPENDENT_READING_CUE)+' そのあと、こたえを いってね。':"),
+        ("  cmOpenQuestionAnswers(state,state.readIndependently?CM_INDEPENDENT_READING_CUE:'音量はゼロです。",
+         "  (state.readIndependently?cmStartReading:cmOpenQuestionAnswers)(state,state.readIndependently?CM_INDEPENDENT_READING_CUE:'音量はゼロです。"),
+        ("     cmOpenQuestionAnswers(state,CM_INDEPENDENT_READING_CUE);", "     cmStartReading(state,CM_INDEPENDENT_READING_CUE);"),
+        ("   cmOpenQuestionAnswers(state,state.readIndependently ? CM_INDEPENDENT_READING_CUE :",
+         "   (state.readIndependently?cmStartReading:cmOpenQuestionAnswers)(state,state.readIndependently ? CM_INDEPENDENT_READING_CUE :"),
+        ("function cmReadRequiredQuestion() {", KOTOBA_READING_CHECK_JS + "function cmReadRequiredQuestion() {"),
+        ("</style>", KOTOBA_READING_CHECK_CSS + "</style>"),
         ("readIndependently?'案内をもう一度聞く':", "readIndependently?'お手本をもう一度聞く':"),
     ]
     for before, after in patches:
-        assert frontend.count(before) == 1, before
+        assert before == '</style>' or frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
     return frontend
 
