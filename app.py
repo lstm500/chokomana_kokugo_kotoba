@@ -1537,6 +1537,11 @@ function cmEventChoiceId(q,m,value){
  if(extra!==undefined&&value===extra&&!Object.hasOwn(m.choices,value))return cmExtraChoiceId;
  return m.choices[value];
 }
+// 借りた選択肢（choice-extra-distractor-v1）は教材に文字がないので、出した文字を記録に残す（つまずきレポートで使う）。
+function cmExtraChoiceText(q,m,values){
+ const v=(values||[]).find(x=>cmEventChoiceId(q,m,x)===cmExtraChoiceId);
+ return v===undefined?{}:{extra_choice_text:String(v).slice(0,80)};
+}
 function cmNoneFeedbackSentence(){
  return 'えらぶものの中に答えがなかったので、どれでもないが正解です。';
 }
@@ -1723,11 +1728,11 @@ def _kotoba_none_frontend(frontend):
         ('const choices=order.map(v=>m.choices[v]);',
          'const variant=cmCurrentChoiceVariant(q);\n const choices=order.map(v=>cmEventChoiceId(q,m,v));'),
         ('item_settings:cmSettings(),choice_order:choices,input_method:',
-         'item_settings:cmSettings(),choice_order:choices,...(variant?{choice_variant:variant}:{}),input_method:'),
+         'item_settings:cmSettings(),choice_order:choices,...(variant?{choice_variant:variant,...cmExtraChoiceText(q,m,order)}:{}),input_method:'),
         (" const statusValue=statusOverride",
          ' const variant=cmCurrentChoiceVariant(q);\n const statusValue=statusOverride'),
         ("{choice_id:m.choices[value]}):null,response_status",
-         "{choice_id:cmEventChoiceId(q,m,value)}):null,...(variant?{choice_variant:variant,choice_order:cmDrawChoices.map(v=>cmEventChoiceId(q,m,v))}:{}),response_status"),
+         "{choice_id:cmEventChoiceId(q,m,value)}):null,...(variant?{choice_variant:variant,choice_order:cmDrawChoices.map(v=>cmEventChoiceId(q,m,v)),...cmExtraChoiceText(q,m,cmDrawChoices)}:{}),response_status"),
         ("correct,answer:v,hint:session.hint,",
          "correct,answer:v,...(cmCurrentChoiceVariant(q)==='none_correct_v1'?{noneChoiceCorrect:true}:{}),hint:session.hint,"),
         (' if(r.correct)return label;\n const correct=',
@@ -3581,6 +3586,11 @@ def _kotoba_presented_choices(payload, question, question_id):
         valid = False
     if not valid:
         raise ValueError('選択肢の記録が一致しません。')
+    # 借りた選択肢の文字（任意）。形が合わないものは記録から外すだけにして、解答は止めない。
+    extra_text = payload.get('extra_choice_text')
+    if extra_text is not None and (not isinstance(extra_text, str) or not extra_text or len(extra_text) > 80
+                                   or KOTOBA_EXTRA_CHOICE_ID not in shown):
+        payload.pop('extra_choice_text', None)
     return set(choices), correct
 
 
