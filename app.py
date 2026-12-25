@@ -3361,6 +3361,10 @@ function cmApplyPlan(a){""")
     # 結果の画面：復習は「もういちど」を出さない（同じ日の復習は1回）。
     swap("[btn('もういちど',()=>kinds[completedSession.kind]?start(completedSession.mode,completedSession.kind,completedSession.level||'beginner'):setup(completedSession.mode),'primary wide'),el('div',{class:'actions result-actions'}",
          "[...(cmParentReview(completedSession)?[]:[btn('もういちど',()=>kinds[completedSession.kind]?start(completedSession.mode,completedSession.kind,completedSession.level||'beginner'):setup(completedSession.mode),'primary wide')]),el('div',{class:'actions result-actions'}")
+    # 修了・卒業認定した問題が入っていても、復習の回は止めない（保護者が教えた問題を1回だけ確かめるため）。
+    # 以前は、復習の中に卒業認定済みの問題が1問でもあると「卒業認定済みです」と出て始まらなかった。
+    swap("function cmGraduationInterrupt(show){\n if(!session||session.index>=session.ids.length)return false;",
+         "function cmGraduationInterrupt(show){\n if(!session||session.index>=session.ids.length)return false;\n if(cmParentReview())return false;")
     # 「むずかしい」：元の単元で届ける。
     swap("menu_id:'kotoba.'+session.kind+'.'+session.level,question_id:CM_QUESTION_META[q.id]?.question_id||q.id,category_label:'国語・'+kinds[q.kind]+'・'+levels[session.level||'beginner'],",
          "menu_id:cmParentReview()?'kotoba.'+q.kind+'.'+(q.level||'beginner'):'kotoba.'+session.kind+'.'+session.level,question_id:CM_QUESTION_META[q.id]?.question_id||q.id,category_label:'国語・'+kinds[q.kind]+'・'+levels[(cmParentReview()?q.level:session.level)||'beginner'],")
