@@ -1,6 +1,5 @@
 -- 国語（ことば）単元別つまずき判定 v2（2026-12-24、keewulninyoeylgflshb に適用済み。再現用の控え）
--- ※2026-12-25 の変更（下の 9.：level の列・meaning_missing・skills）は、まだデータベースに適用していない（確認待ち）。
---   適用済みなのは 2026-12-24 までの内容。適用したらこの2行を消す。
+-- ※いまのレポートは v3（kotoba_unit_diagnosis_v3.sql）を使う。v2 は v3 が失敗したときの予備として残している。
 -- v1（kotoba_unit_diagnosis.sql）はそのまま残す。レポートPDF: chokomana_kanri/tools/kotoba_weekly_report.py
 --
 -- v1 から変えたこと（rule: kotoba-unit-diag-v2）
@@ -13,14 +12,11 @@
 --  6. 漢字の意味・分類も同じ考え方で段階を分ける（v1 は判断保留）。分類は「仲間の名前」（答え）ごとに以前の記録と照らし、
 --     答えが品詞の名前（動詞・形容詞など）の問題は grammar_term として分ける。
 --  7. 本人が選んだ理由（reason_selected）を根拠に添える。「ことばが にてた」は形に引っぱられたとして数える。
---  9. （2026-12-25）場面・穴埋めの誤答で、その言葉の意味の問題も正解できていないものは meaning_missing（前提知識不足）とし、
---     意味の問題そのものの誤答（not_known・new_word＝単純な知識不足）と分ける。級（level）を返し、レポートに skills（単元・形・級ごとの記録）を足す。
 --  8. 選んだ答えの文字が記録にないとき、問題の選択肢から復元する（choice_id = 'choice-' + sha256(選択肢)の先頭16文字）。
 
-drop function if exists public.cm_kotoba_unit_facts_v2(text,timestamptz,timestamptz);
 create or replace function public.cm_kotoba_unit_facts_v2(p_profile text, p_from timestamptz, p_to timestamptz)
 returns table(occurred_at timestamptz, unit text, sub text, word text, question_id text, is_correct boolean, read_aloud boolean,
-  absent boolean, factor text, evidence text, chosen_text text, correct_text text, reason text, level text)
+  absent boolean, factor text, evidence text, chosen_text text, correct_text text, reason text)
 language sql stable set search_path = '' as $function$
 with base as (
  select e.occurred_at, e.attempt_id, e.question_id, e.payload p
@@ -40,7 +36,6 @@ r as (
   split_part(c.qp->'skill_ids'->>0,'.',2) unit,
   coalesce(nullif(split_part(c.qp->'skill_ids'->>1,'.',3),''),'main') sub,
   c.qp->'content_snapshot'->>'word' word,
-  c.qp->>'difficulty_id' level,
   -- 以前の記録と照らすときの単位。分類は言葉の組ではなく「仲間の名前」（答え）でそろえる。
   case when split_part(c.qp->'skill_ids'->>0,'.',2)='group' then c.qp->'content_snapshot'->>'answer' else c.qp->'content_snapshot'->>'word' end hkey,
   coalesce((b.p->>'is_correct')::boolean,false) ok,
@@ -93,7 +88,7 @@ f as (select w.*,
   when w.unit in ('idiom','proverb','fourchar') and w.sub in ('scene','cloze') then
    case when w.meaning_ok_before and not w.dk then case w.sub when 'scene' then 'scene_link' else 'form_vague' end
         when w.ok_before_same and not w.dk then 'fading'
-        when w.meaning_seen_before then 'meaning_missing'
+        when w.meaning_seen_before then 'not_known'
         when w.seen_n=0 then 'new_word'
         else 'pending' end
   when w.unit in ('idiom','proverb','fourchar') then
@@ -114,8 +109,8 @@ select f.occurred_at, f.unit, f.sub, f.word, f.question_id, f.ok, f.ra, f.absent
    when 'new_word' then '初めて出た言葉'
    when 'pending' then '意味の問題は未出題'
    when 'grammar_term' then '品詞の名前を答える問題'
-   when 'meaning_missing' then '意味の問題も×'
-   when 'not_known' then case when not f.ok_before then (f.seen_n+1)||'回出て正解なし'
+   when 'not_known' then case when f.unit in ('idiom','proverb','fourchar') and f.sub in ('scene','cloze') then '意味も×'
+                              when not f.ok_before then (f.seen_n+1)||'回出て正解なし'
                               when f.dk then null else '意味の問題で正解なし' end
    when 'context' then '前後とつながらない言葉'
    else null end,
@@ -124,7 +119,7 @@ select f.occurred_at, f.unit, f.sub, f.word, f.question_id, f.ok, f.ra, f.absent
   case f.reason when 'thought_right' then '本人：答えだと思った' when 'unsure' then '本人：迷って選んだ'
        when 'similar' then '本人：言葉が似ていた' when 'no_answer' then '本人：答えがないと思った'
        when 'question_unclear' then '本人：問題がよく分からなかった' end) end,
- f.chosen, f.correct_t, f.reason, f.level
+ f.chosen, f.correct_t, f.reason
 from f order by f.occurred_at $function$;
 
 revoke all on function public.cm_kotoba_unit_facts_v2(text,timestamptz,timestamptz) from public,anon,authenticated;
@@ -144,13 +139,6 @@ ra as (select read_aloud v, count(*) n, count(*) filter (where is_correct) ok fr
 pq as (select avg(is_correct::int) filter (where read_aloud) v, avg(is_correct::int) filter (where not read_aloud) t
        from fa where read_aloud is not null and word is not null group by unit, word, sub, absent
        having count(*) filter (where read_aloud)>0 and count(*) filter (where not read_aloud)>0),
--- 単元・問題の形・級ごとの記録（全期間。前提を遡って状態を確かめるために使う）
-sk as (select unit, sub, level, count(*) n_all, count(*) filter (where is_correct) ok_all,
-        count(*) filter (where rn<=5) r5_n, count(*) filter (where rn<=5 and is_correct) r5_ok,
-        to_char(max(occurred_at) at time zone 'Asia/Tokyo','YYYY-MM-DD') last_at,
-        count(*) filter (where occurred_at>=p_now-interval '28 days') n4w,
-        count(*) filter (where occurred_at>=p_now-interval '28 days' and not is_correct) ng4w
-       from (select fa.*, row_number() over (partition by unit, sub, level order by occurred_at desc) rn from fa) x group by 1,2,3),
 u0 as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
         row_number() over (order by count(*) desc, unit) rk, count(*) filter (where not is_correct) ng from f group by unit),
 u as (select u0.*, (ng>=5 and row_number() over (partition by ng>=5 order by rk)<=6) sel from u0),
@@ -161,7 +149,6 @@ select jsonb_build_object(
  'generated_at', p_now, 'rule','kotoba-unit-diag-v2',
  'summary', (select jsonb_object_agg(k, jsonb_build_object('answers',n,'correct',ok,'units',units)) from summ),
  'read_aloud', (select jsonb_object_agg(case when v then 'voice' else 'text' end, jsonb_build_object('answers',n,'correct',ok)) from ra),
- 'skills', (select coalesce(jsonb_agg(to_jsonb(sk) order by unit, sub, level),'[]') from sk),
  'read_aloud_paired', (select jsonb_build_object('questions',count(*),'voice',round(avg(v)*100),'text',round(avg(t)*100)) from pq),
  'period_start', to_char((p_now-interval '28 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'), 'period_end', to_char(p_now at time zone 'Asia/Tokyo','YYYY-MM-DD'),
  'week_start', to_char((p_now-interval '7 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'),
