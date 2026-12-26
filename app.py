@@ -1802,6 +1802,37 @@ MIC_RAW_OLD = "getUserMedia({audio:true});const mime="
 MIC_RAW_NEW = "getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});const mime="
 
 
+def _cm_parent_question_frontend(frontend):
+    """親への質問（2026-12-26）：「これ難しい」の横に「これを知りたい」を足す。
+    どちらも同じ仕組みで、みまもりの「親への質問」に届く。知りたいのほうは、問題の情報に cm_kind='know' を付けて送る。"""
+    def swap(old, new):
+        nonlocal frontend
+        assert frontend.count(old) == 1, 'parent question anchor: ' + old[:50]
+        frontend = frontend.replace(old, new, 1)
+    # 送る：種類ごとに別のお知らせとして数える（同じ問題で両方押せる）。
+    swap("async function report(provided=null){", "async function report(provided=null,kind=''){")
+    swap("const k=key(c);if(data.sent[k]||data.pending.some(x=>x.key===k))return true;",
+         "const k=key(c)+(kind?'|'+kind:'');if(data.sent[k]||data.pending.some(x=>x.key===k))return true;")
+    swap("question_label:clean(c.question_label||c.question_id,4000),snapshot};",
+         "question_label:clean(c.question_label||c.question_id,4000),snapshot:kind?{...snapshot,cm_kind:kind}:snapshot};")
+    # ボタン：2つめを足す。
+    swap("stableBar.append(b,msg);",
+         "const b2=document.createElement('button');b2.type='button';b2.className=a.buttonClass||'';b2.dataset.cmKind='know';b2.innerHTML='これを<ruby>知<rt>し</rt></ruby>りたい';"
+         "b2.setAttribute('aria-label','この問題のことを知りたいとおうちの人に知らせる');"
+         "b2.onclick=()=>{const selected=context();if(selected)report(selected,'know')};stableBar.append(b,b2,msg);")
+    # 押したあとの表示：ボタンごとに「送った・送る前」を見る。
+    swap("const k=c?key(c):'',b=stableBar.querySelector('button'),pending=owner&&c&&data.pending.find(x=>x.key===k),sent=owner&&c&&data.sent[k];\n"
+         "  b.disabled=!c||!!(pending||sent);const pressed=sent||pending?'true':'false';if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);",
+         "const k=c?key(c):'';let pending=null,sent=false;\n"
+         "  for(const b of stableBar.querySelectorAll('button')){const kk=k+(b.dataset.cmKind?'|'+b.dataset.cmKind:''),p=owner&&c&&data.pending.find(x=>x.key===kk),s=owner&&c&&data.sent[kk];"
+         "b.disabled=!c||!!(p||s);const pressed=s||p?'true':'false';if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);if(p&&!pending)pending=p;if(s)sent=true}")
+    swap("const text=sent?'おしらせしたよ。':pending?(pending.error||'つながったら 自動で送るよ。'):",
+         "const text=pending?(pending.error||'つながったら 自動で送るよ。'):sent?'おしらせしたよ。':")
+    swap(".cm-difficult-bar{box-sizing:border-box!important;display:grid!important;grid-template-columns:max-content minmax(0,1fr)!important;",
+         ".cm-difficult-bar{box-sizing:border-box!important;display:grid!important;grid-template-columns:max-content max-content minmax(0,1fr)!important;")
+    return frontend
+
+
 def _mic_raw_frontend(frontend):
     assert frontend.count(MIC_RAW_OLD) == 1, 'mic recorder hook'
     return frontend.replace(MIC_RAW_OLD, MIC_RAW_NEW, 1)
@@ -3437,6 +3468,7 @@ def _stamp_dismiss_frontend(frontend):
 @st.cache_resource(max_entries=2)
 def component(source_digest='', asset_stamp=()):
     frontend = zlib.decompress(Path(__file__).with_name('kotoba_page.bin').read_bytes()).decode('utf-8')
+    frontend = _cm_parent_question_frontend(frontend)
     # そろばんと同じく、このブラウザの端末IDは1つだけにする。起動リンクはその端末を学習者に結び付けるためだけに使う。
     # （以前は起動リンクごとに新しい端末IDを作っていたため、リンクの期限が切れると連携済みの端末があっても未連携になった）
     old = "if(args.launch_fingerprint){const key='cm_launch_candidate:'+args.launch_fingerprint;device=localStorage.getItem(key)||cmRandom();localStorage.setItem(key,device)}"
