@@ -14,6 +14,7 @@
 --  3. （2026-12-26）effort・effort_cells：今週と前週の取り組みを比べる材料（学習日数・級ごとの解答数・初めての言葉・
 --     前回まちがえた言葉の解き直し・前回正解した言葉の維持・読み上げの有無）。
 --     effort_speed：正解までの時間の中央値（単元・級ごと）。
+--  4. （2026-12-27）unit_labels：単元の名前（アプリの画面と同じ。教材の台帳の label）。
 --  v2 を作り直さず別名にしたのは、返す列を足すには関数の削除が要るため（削除せずに足せる形にした）。
 
 create or replace function public.cm_kotoba_unit_facts_v3(p_profile text, p_from timestamptz, p_to timestamptz)
@@ -184,6 +185,10 @@ select jsonb_build_object(
  'generated_at', p_now, 'rule','kotoba-unit-diag-v3',
  'summary', (select jsonb_object_agg(k, jsonb_build_object('answers',n,'correct',ok,'units',units)) from summ),
  'read_aloud', (select jsonb_object_agg(case when v then 'voice' else 'text' end, jsonb_build_object('answers',n,'correct',ok)) from ra),
+ -- 単元の名前は、アプリの画面と同じもの（教材の台帳の label）を渡す。レポート側で名前を決めない。
+ 'unit_labels', (select coalesce(jsonb_object_agg(split_part(entry_id,'.',2), label),'{}') from
+   (select distinct on (entry_id) entry_id, payload->>'label' label from public.chokomana_learning_catalog
+    where source_app='kotoba' and entry_type='skill' and entry_id ~ '^kotoba\.[a-z0-9_]+$' order by entry_id, published_at desc) l where label is not null),
  'effort', (select coalesce(jsonb_object_agg(wk, to_jsonb(eff) - 'wk'),'{}') from eff),
  'effort_cells', (select coalesce(jsonb_agg(to_jsonb(cells) order by wk, unit, level),'[]') from cells),
  'effort_speed', (select coalesce(jsonb_agg(to_jsonb(lat) order by wk, unit, level),'[]') from lat),
