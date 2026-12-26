@@ -11,6 +11,8 @@
 --  1. 場面・穴埋めの誤答で、その言葉の意味の問題も正解できていないものは meaning_missing（前提知識不足）とし、
 --     意味の問題そのものの誤答（not_known・new_word＝単純な知識不足）と分ける。v2 ではどちらも not_known だった。
 --  2. 級（level）を返す。レポートに skills（単元・問題の形・級ごとの全期間の記録）を足し、前提を遡って状態を確かめられるようにした。
+--  3. （2026-12-26）effort・effort_cells：今週と前週の取り組みを比べる材料（学習日数・級ごとの解答数・初めての言葉・
+--     前回まちがえた言葉の解き直し・前回正解した言葉の維持・読み上げの有無）。
 --  v2 を作り直さず別名にしたのは、返す列を足すには関数の削除が要るため（削除せずに足せる形にした）。
 
 create or replace function public.cm_kotoba_unit_facts_v3(p_profile text, p_from timestamptz, p_to timestamptz)
@@ -146,6 +148,19 @@ sk as (select unit, sub, level, count(*) n_all, count(*) filter (where is_correc
         count(*) filter (where occurred_at>=p_now-interval '28 days') n4w,
         count(*) filter (where occurred_at>=p_now-interval '28 days' and not is_correct) ng4w
        from (select fa.*, row_number() over (partition by unit, sub, level order by occurred_at desc) rn from fa) x group by 1,2,3),
+-- 今週の取り組みの評価の材料（2026-12-26）。同じ言葉の「前回の答え」と比べる（k=1 は初めて出た言葉）。
+h as (select fa.*, row_number() over w k, lag(is_correct) over w prev_ok from fa window w as (partition by unit, word order by occurred_at)),
+hw as (select case when occurred_at>=p_now-interval '7 days' then 'this' when occurred_at>=p_now-interval '14 days' then 'prev' end wk, * from h
+       where occurred_at>=p_now-interval '14 days'),
+eff as (select wk, count(distinct (occurred_at at time zone 'Asia/Tokyo')::date) days, count(*) n, count(*) filter (where is_correct) ok,
+        count(distinct unit) units,
+        count(*) filter (where word is not null and k=1) new_n, count(*) filter (where word is not null and k=1 and is_correct) new_ok,
+        count(*) filter (where prev_ok is false) retry_n, count(*) filter (where prev_ok is false and is_correct) retry_ok,
+        count(*) filter (where prev_ok) keep_n, count(*) filter (where prev_ok and is_correct) keep_ok,
+        count(*) filter (where read_aloud is false) text_n, count(*) filter (where read_aloud is false and is_correct) text_ok,
+        count(*) filter (where read_aloud) voice_n, count(*) filter (where read_aloud and is_correct) voice_ok
+        from hw group by wk),
+cells as (select wk, unit, level, count(*) n, count(*) filter (where is_correct) ok from hw group by 1,2,3),
 u0 as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
         row_number() over (order by count(*) desc, unit) rk, count(*) filter (where not is_correct) ng from f group by unit),
 u as (select u0.*, (ng>=5 and row_number() over (partition by ng>=5 order by rk)<=6) sel from u0),
@@ -156,6 +171,8 @@ select jsonb_build_object(
  'generated_at', p_now, 'rule','kotoba-unit-diag-v3',
  'summary', (select jsonb_object_agg(k, jsonb_build_object('answers',n,'correct',ok,'units',units)) from summ),
  'read_aloud', (select jsonb_object_agg(case when v then 'voice' else 'text' end, jsonb_build_object('answers',n,'correct',ok)) from ra),
+ 'effort', (select coalesce(jsonb_object_agg(wk, to_jsonb(eff) - 'wk'),'{}') from eff),
+ 'effort_cells', (select coalesce(jsonb_agg(to_jsonb(cells) order by wk, unit, level),'[]') from cells),
  'skills', (select coalesce(jsonb_agg(to_jsonb(sk) order by unit, sub, level),'[]') from sk),
  'read_aloud_paired', (select jsonb_build_object('questions',count(*),'voice',round(avg(v)*100),'text',round(avg(t)*100)) from pq),
  'period_start', to_char((p_now-interval '28 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'), 'period_end', to_char(p_now at time zone 'Asia/Tokyo','YYYY-MM-DD'),
