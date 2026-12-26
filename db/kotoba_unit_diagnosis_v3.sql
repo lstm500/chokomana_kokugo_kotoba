@@ -13,6 +13,7 @@
 --  2. 級（level）を返す。レポートに skills（単元・問題の形・級ごとの全期間の記録）を足し、前提を遡って状態を確かめられるようにした。
 --  3. （2026-12-26）effort・effort_cells：今週と前週の取り組みを比べる材料（学習日数・級ごとの解答数・初めての言葉・
 --     前回まちがえた言葉の解き直し・前回正解した言葉の維持・読み上げの有無）。
+--     effort_speed：正解までの時間の中央値（単元・級ごと）。
 --  v2 を作り直さず別名にしたのは、返す列を足すには関数の削除が要るため（削除せずに足せる形にした）。
 
 create or replace function public.cm_kotoba_unit_facts_v3(p_profile text, p_from timestamptz, p_to timestamptz)
@@ -161,6 +162,18 @@ eff as (select wk, count(distinct (occurred_at at time zone 'Asia/Tokyo')::date)
         count(*) filter (where read_aloud) voice_n, count(*) filter (where read_aloud and is_correct) voice_ok
         from hw group by wk),
 cells as (select wk, unit, level, count(*) n, count(*) filter (where is_correct) ok from hw group by 1,2,3),
+-- 速さ：正解した最初の答えの、答えるまでの時間の中央値（単元・級ごと、今週と前週）。そろばんのレポートと同じ見方。
+lat as (select case when e.occurred_at>=p_now-interval '7 days' then 'this' else 'prev' end wk,
+        split_part(c.qp->'skill_ids'->>0,'.',2) unit, c.qp->>'difficulty_id' level, count(*) n,
+        round(percentile_cont(0.5) within group (order by (e.payload->>'answer_latency_ms')::int)) med_ms
+        from public.chokomana_learning_events e
+        join (select distinct on (entry_id) entry_id, payload qp from public.chokomana_learning_catalog
+              where source_app='kotoba' and entry_type='question' order by entry_id, published_at desc) c on c.entry_id=e.question_id
+        where e.profile_id=p_profile and e.source_app='kotoba' and e.event_type='response_submitted'
+          and (e.payload->>'response_index')::int=1 and (e.payload->>'is_correct')::boolean
+          and e.payload->>'answer_latency_ms' ~ '^[0-9]{1,9}$'
+          and e.occurred_at>=p_now-interval '14 days' and e.occurred_at<p_now
+        group by 1,2,3),
 u0 as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) filter (where occurred_at>=p_now-interval '7 days') n7,
         row_number() over (order by count(*) desc, unit) rk, count(*) filter (where not is_correct) ng from f group by unit),
 u as (select u0.*, (ng>=5 and row_number() over (partition by ng>=5 order by rk)<=6) sel from u0),
@@ -173,6 +186,7 @@ select jsonb_build_object(
  'read_aloud', (select jsonb_object_agg(case when v then 'voice' else 'text' end, jsonb_build_object('answers',n,'correct',ok)) from ra),
  'effort', (select coalesce(jsonb_object_agg(wk, to_jsonb(eff) - 'wk'),'{}') from eff),
  'effort_cells', (select coalesce(jsonb_agg(to_jsonb(cells) order by wk, unit, level),'[]') from cells),
+ 'effort_speed', (select coalesce(jsonb_agg(to_jsonb(lat) order by wk, unit, level),'[]') from lat),
  'skills', (select coalesce(jsonb_agg(to_jsonb(sk) order by unit, sub, level),'[]') from sk),
  'read_aloud_paired', (select jsonb_build_object('questions',count(*),'voice',round(avg(v)*100),'text',round(avg(t)*100)) from pq),
  'period_start', to_char((p_now-interval '28 days') at time zone 'Asia/Tokyo','YYYY-MM-DD'), 'period_end', to_char(p_now at time zone 'Asia/Tokyo','YYYY-MM-DD'),
