@@ -14,6 +14,7 @@
 --  3. （2026-12-26）effort・effort_cells：今週と前週の取り組みを比べる材料（学習日数・級ごとの解答数・初めての言葉・
 --     前回まちがえた言葉の解き直し・前回正解した言葉の維持・読み上げの有無）。
 --     effort_speed：正解までの時間の中央値（単元・級ごと）。
+--  5. （2026-12-27）examples を段階ごとに3語から5語に（親と学習しようリストの候補に使う）。
 --  4. （2026-12-27）unit_labels：単元の名前（アプリの画面と同じ。教材の台帳の label）。
 --  v2 を作り直さず別名にしたのは、返す列を足すには関数の削除が要るため（削除せずに足せる形にした）。
 
@@ -179,7 +180,7 @@ u0 as (select unit, count(*) n, count(*) filter (where is_correct) ok, count(*) 
         row_number() over (order by count(*) desc, unit) rk, count(*) filter (where not is_correct) ng from f group by unit),
 u as (select u0.*, (ng>=5 and row_number() over (partition by ng>=5 order by rk)<=6) sel from u0),
 fac as (select f.unit, f.factor, count(*) n, count(*) filter (where f.occurred_at>=p_now-interval '7 days') n7 from f join u using(unit) where u.sel and f.factor is not null group by 1,2),
-ex as (select unit, factor, jsonb_agg(jsonb_build_object('word',word,'sub',sub,'evidence',evidence,'chosen',chosen_text,'correct',correct_text,'reason',reason,'question_id',question_id,'at',occurred_at) order by occurred_at desc) filter (where rn<=3) items
+ex as (select unit, factor, jsonb_agg(jsonb_build_object('word',word,'sub',sub,'evidence',evidence,'chosen',chosen_text,'correct',correct_text,'reason',reason,'question_id',question_id,'at',occurred_at) order by occurred_at desc) filter (where rn<=5) items
        from (select y.*, row_number() over (partition by y.unit,y.factor order by occurred_at desc) rn from (select distinct on (f.unit,f.factor,f.word) f.* from f join u using(unit) where u.sel and f.factor is not null order by f.unit,f.factor,f.word,f.occurred_at desc) y) z group by 1,2)
 select jsonb_build_object(
  'generated_at', p_now, 'rule','kotoba-unit-diag-v3',
