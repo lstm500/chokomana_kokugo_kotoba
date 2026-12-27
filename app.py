@@ -1254,17 +1254,17 @@ def _kotoba_text_fix_frontend(frontend):
 
 
 # ── 速すぎる回答への注意（2026-12-28、ちょこまな共通） ──────────────────────────────
-# 適当に答えている・答えを覚えているだけ、を防ぐため、速すぎる回答をその場で判定して、確かめと注意を画面と音声で出す。
+# 適当に答えている・答えを覚えているだけ、を防ぐため、速すぎる回答をその場で判定して「適当」として扱い、注意を画面と音声で出す（本人への確かめはしない）。
 #   ・速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
 #     みまもりの「適当」と同じ物差し。境目は Supabase の chokomana-haste（cm_haste_limits_v1）が返す。記録が少ない単元では出さない。
 #   ・注意は、正誤や解説の読み上げが終わって静かになってから出す。アプリの記録・採点・読み上げの処理は変えない。
 #   ・同じ回に2回以上あったら、その回のメダルの色が1段階下がる（データベースの chokomana_medal_before_insert_v2）。
 #   ・このブロック（CM_HASTE_JS と cm_haste_config）は全アプリで同じ内容。アプリごとに違うのは CM_HASTE_APP と CM_HASTE_HOOKS だけ。
 CM_HASTE_APP = 'kotoba'
-CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v1
+CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v2
    速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
    境目は Supabase の chokomana-haste（cm_haste_limits_v1）から受け取る。まだ記録が少なく境目がない単元では何も出さない。
-   速すぎる回答のたびに、確かめ（考えて答えたか）と注意を画面と音声で出す。記録は chokomana-haste に残し、
+   速すぎる回答は、その時点で「適当に答えた」として扱う（本人への確かめはしない）。注意を画面と音声で出し、記録は chokomana-haste に残す。
    同じ回に2回以上あったら、データベース側でその回のメダルの色が1段階下がる。
    各アプリは、記録の共通処理（cmTrackUnitTime）から cmHaste.event(event, owner) を呼ぶ。結果画面のメダルの色は cmHaste.lower(回のID, 色) を通す。
    回答の記録・採点・読み上げの処理そのものは変えない。注意は、アプリの読み上げ（正誤や解説）が終わって静かになってから出す。
@@ -1406,7 +1406,7 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
  ];
  const LINE_MEDAL=[R('速','はや')+'すぎる '+R('答','こた')+'えが 2'+R('回','かい')+' ありました。'+R('今回','こんかい')+'の メダルは 1'+R('段階','だんかい')+' '+R('下','さ')+'がります。','速すぎる答えが2回ありました。今回のメダルは1段階下がります。'];
  const LINE_AGAIN=[R('速','はや')+'すぎる '+R('答','こた')+'えが また ありました。','速すぎる答えがまたありました。'];
- const LINE_ASK=[R('今','いま')+'の '+R('問題','もんだい')+'は、'+R('考','かんが')+'えて '+R('答','こた')+'えましたか？','今の問題は、考えて答えましたか？'];
+ const LINE_ASK=[R('今','いま')+'の '+R('答','こた')+'えは、'+R('適当','てきとう')+'に '+R('答','こた')+'えたと '+R('記録','きろく')+'します。','今の答えは、適当に答えたと記録します。'];
  const CSS='#cmHasteBack{position:fixed;inset:0;z-index:2147483600;background:transparent;transition:background .2s}#cmHasteBack.cm-haste-on{background:#1b222a99}'
   +'#cmHasteBox{position:fixed;left:0;right:0;z-index:2147483601;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;pointer-events:none}'
   +'#cmHasteCard{pointer-events:auto;width:min(460px,100%);max-height:100%;overflow:hidden;box-sizing:border-box;background:#fffdf5;color:#2b3440;border:3px solid #d9822b;border-radius:16px;padding:16px 16px 14px;box-shadow:0 10px 30px #0005;font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;text-align:center;word-break:keep-all;overflow-wrap:anywhere}'
@@ -1461,9 +1461,9 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   const ask=document.createElement('p');ask.className='cm-haste-ask';ask.innerHTML=LINE_ASK[0];card.appendChild(ask);parts.push([ask,LINE_ASK[1]]);
   const btns=document.createElement('div');btns.id='cmHasteBtns';
   const mk=(html,value)=>{const b=document.createElement('button');b.type='button';b.innerHTML=html;b.disabled=true;b.onclick=()=>close(value);btns.appendChild(b);return b};
-  const b1=mk(R('考','かんが')+'えて '+R('答','こた')+'えた','thought'),b2=mk(R('適当','てきとう')+'に '+R('答','こた')+'えた','guessed');
+  const b1=mk(R('分','わ')+'かりました','ok'),b2=b1;
   card.appendChild(btns);
-  const wait=document.createElement('p');wait.id='cmHasteWait';wait.innerHTML=R('最後','さいご')+'まで '+R('聞','き')+'いてから '+R('答','こた')+'えてね。';card.appendChild(wait);
+  const wait=document.createElement('p');wait.id='cmHasteWait';wait.innerHTML=R('最後','さいご')+'まで '+R('聞','き')+'いてから '+R('押','お')+'してね。';card.appendChild(wait);
   box.appendChild(card);state.back.classList.add('cm-haste-on');document.body.append(box);
   place(box);
   state.at=Date.now();
@@ -1489,7 +1489,6 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   const state=open;if(!state||state.done)return;state.done=true;
   clearInterval(state.timer);clearTimeout(state.guard);
   removeEventListener('keydown',state.keys,true);
-  call({action:'report',attempt_id:state.row.attempt_id,occurrence_id:state.row.occurrence_id,self_report:value});
   state.back.remove();if(state.box)state.box.remove();
   open=null;
   const next=waiting.shift();
