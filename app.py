@@ -1257,13 +1257,15 @@ def _kotoba_text_fix_frontend(frontend):
 # 適当に答えている・答えを覚えているだけ、を防ぐため、速すぎる回答をその場で判定して「適当」として扱い、注意を画面と音声で出す（本人への確かめはしない）。
 #   ・速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
 #     みまもりの「適当」と同じ物差し。境目は Supabase の chokomana-haste（cm_haste_limits_v1）が返す。記録が少ない単元では出さない。
+#   ・純粋な暗記の単元（Supabase の表 cm_haste_memory_menus）では、速くて正解の回答は対象にしない（速くてまちがいは対象）。
 #   ・注意は、正誤や解説の読み上げが終わって静かになってから出す。アプリの記録・採点・読み上げの処理は変えない。
 #   ・同じ回に2回以上あったら、その回のメダルの色が1段階下がる（データベースの chokomana_medal_before_insert_v2）。
 #   ・このブロック（CM_HASTE_JS と cm_haste_config）は全アプリで同じ内容。アプリごとに違うのは CM_HASTE_APP と CM_HASTE_HOOKS だけ。
 CM_HASTE_APP = 'kotoba'
-CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v2
+CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v3
    速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
    境目は Supabase の chokomana-haste（cm_haste_limits_v1）から受け取る。まだ記録が少なく境目がない単元では何も出さない。
+   ただし純粋な暗記の単元（保存先の表 cm_haste_memory_menus）では、速くて正解の回答は対象にしない（速くてまちがいは対象）。
    速すぎる回答は、その時点で「適当に答えた」として扱う（本人への確かめはしない）。注意を画面と音声で出し、記録は chokomana-haste に残す。
    同じ回に2回以上あったら、データベース側でその回のメダルの色が1段階下がる。
    各アプリは、記録の共通処理（cmTrackUnitTime）から cmHaste.event(event, owner) を呼ぶ。結果画面のメダルの色は cmHaste.lower(回のID, 色) を通す。
@@ -1311,6 +1313,9 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   if(!limits)return null;
   const v=menu!=null&&Object.prototype.hasOwnProperty.call(limits.menus,menu)?limits.menus[menu]:limits.app;
   return typeof v==='number'&&v>0?v:null;
+ }
+ function memorized(menu){
+  return menu!=null&&limits&&Array.isArray(limits.memory)&&limits.memory.some(p=>typeof p==='string'&&p&&String(menu).startsWith(p));
  }
  function countKey(attempt){return 'cm_haste_n:'+attempt}
  function warned(attempt){try{return parseInt(sessionStorage.getItem(countKey(attempt))||'0',10)||0}catch(e){return 0}}
@@ -1365,6 +1370,8 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    seen.add(key);if(seen.size>400)seen.delete(seen.values().next().value);
    const limit=limitFor(r.menu_id);
    if(limit===null||ms>=limit)return false;
+   // 純粋な暗記の単元（保存先の cm_haste_memory_menus）では、速くて正解の回答は「覚えていて速い」と見て対象にしない。
+   if(r.correct===true&&memorized(r.menu_id))return false;
    const n=bump(String(r.attempt_id));
    const row={attempt_id:String(r.attempt_id),occurrence_id:String(r.occurrence_id),question_id:r.question_id!=null?String(r.question_id):null,menu_id:r.menu_id!=null?String(r.menu_id):null};
    call({action:'warn',...row,latency_ms:Math.round(ms),limit_ms:limit,is_correct:typeof r.correct==='boolean'?r.correct:null});
