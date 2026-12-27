@@ -607,10 +607,13 @@ CATALOG_ROWS += SUMMARY_ROWS
 # 文章を「内容のまとまり」で分ける単元。同じ日に要約を何本もやるのではなく、1つの長めの文章の
 # 「どこで話が変わるか」を見つける（切れ目）→ まとまりに見出しをつける → 全体をまとめる、の3問を続けて出す。
 # 1回のチャレンジは、文章2つ×3問＝6問。文章は段落に記号（ア・イ・ウ…）を付けて表示し、最初に一度だけ読み上げる。
-# 初級：段落4つ・切れ目1か所（2つのまとまり）。まだ試作なので、教材台帳には is_active=false で出す
+# 初級：段落4つ・切れ目1か所（2つのまとまり）。説明文6つ・物語文4つ。まだ試作なので、教材台帳には is_active=false で出す
 # （集約アプリの「きょう やること」と、みまもりの「今週の提案」には出ない。アプリの中からは選べる）。
+# 切れ目の手がかりは4種類：物語文は「場所・時間・だれの話か（視点）」、説明文は「何の話か（話題）」。
+# 切れ目の問題の解説とヒントに出す（意味段落の切れ目は、この手がかりで見つける）。
 # 各文章：(ID, 段落, 2つ目のまとまりが始まる段落（1から数えて何番目か）, 前のまとまりの見出し, 後ろのまとまりの見出し,
-#          見出しを聞くまとまり('a'=前 / 'b'=後ろ), 見出しのまちがい2つ[細かすぎる, 書いていない], 全体のまとめ[正解, 前だけ, 後ろだけ・細かい, 内容がちがう])
+#          見出しを聞くまとまり('a'=前 / 'b'=後ろ), 見出しのまちがい2つ[細かすぎる, 書いていない], 全体のまとめ[正解, 前だけ, 後ろだけ・細かい, 内容がちがう],
+#          手がかりの種類('place'/'time'/'who'/'topic'), 何がどう変わったか)
 DR_PASSAGES = {'beginner': [
     ('b01', ['{朝|あさ}の{駅|えき}には、たくさんの{人|ひと}がいます。',
              '{会社|かいしゃ}や{学校|がっこう}へ{行|い}く{人|ひと}が、{急|いそ}いで{電車|でんしゃ}に{乗|の}ります。',
@@ -621,7 +624,8 @@ DR_PASSAGES = {'beginner': [
      ['{駅|えき}の{様子|ようす}は、{朝|あさ}と{昼|ひる}で{違|ちが}う。',
       '{朝|あさ}の{駅|えき}には、{急|いそ}ぐ{人|ひと}がたくさんいる。',
       '{昼|ひる}の{電車|でんしゃ}は、{席|せき}に{座|すわ}れる。',
-      '{駅|えき}は、{朝|あさ}も{昼|ひる}も{人|ひと}でいっぱいだ。']),
+      '{駅|えき}は、{朝|あさ}も{昼|ひる}も{人|ひと}でいっぱいだ。'],
+     'time', '{朝|あさ}から{昼|ひる}へ、{時間|じかん}が{変|か}わりました。'),
     ('b02', ['{学校|がっこう}の{庭|にわ}に、ウサギの{小屋|こや}があります。{白|しろ}いウサギが2{匹|ひき}います。',
              'ウサギの{世話|せわ}は、{当番|とうばん}の{子|こ}がします。まず、{草|くさ}やニンジンをあげます。',
              '{次|つぎ}に、{水|みず}を{新|あたら}しいものに{替|か}えます。',
@@ -631,7 +635,8 @@ DR_PASSAGES = {'beginner': [
      ['{学校|がっこう}にはウサギがいて、{当番|とうばん}の{子|こ}が{世話|せわ}をしている。',
       '{学校|がっこう}の{庭|にわ}に、{白|しろ}いウサギが2{匹|ひき}いる。',
       '{当番|とうばん}の{子|こ}は、ウサギに{草|くさ}やニンジンをあげる。',
-      'ウサギの{世話|せわ}は、{先生|せんせい}が{一人|ひとり}でしている。']),
+      'ウサギの{世話|せわ}は、{先生|せんせい}が{一人|ひとり}でしている。'],
+     'topic', 'ウサギの{紹介|しょうかい}から、{世話|せわ}の{話|はなし}に{変|か}わりました。'),
     ('b03', ['{明日|あした}は{遠足|えんそく}です。{僕|ぼく}は、リュックにタオルと{敷物|しきもの}を{入|い}れました。',
              '{水筒|すいとう}とおやつも{用意|ようい}しました。',
              '{夜|よる}は、{早|はや}く{布団|ふとん}に{入|はい}りました。',
@@ -641,7 +646,8 @@ DR_PASSAGES = {'beginner': [
      ['{遠足|えんそく}の{準備|じゅんび}をしたが、{雨|あめ}で{来週|らいしゅう}に{延|の}びた。',
       '{僕|ぼく}は、{遠足|えんそく}の{準備|じゅんび}をして、{早|はや}く{寝|ね}た。',
       '{朝|あさ}{起|お}きると、{雨|あめ}が{降|ふ}っていた。',
-      '{雨|あめ}が{降|ふ}ったが、{遠足|えんそく}に{出|で}かけた。']),
+      '{雨|あめ}が{降|ふ}ったが、{遠足|えんそく}に{出|で}かけた。'],
+     'time', '{前|まえ}の{日|ひ}から{次|つぎ}の{朝|あさ}へ、{時間|じかん}が{変|か}わりました。'),
     ('b04', ['{春|はる}になると、タンポポの{黄色|きいろ}い{花|はな}が{咲|さ}きます。',
              '{花|はな}は、{晴|は}れた{日|ひ}に{開|ひら}き、{夜|よる}や{雨|あめ}の{日|ひ}には{閉|と}じます。',
              '{花|はな}が{終|お}わると、{白|しろ}い{綿毛|わたげ}ができます。',
@@ -651,7 +657,8 @@ DR_PASSAGES = {'beginner': [
      ['タンポポは{花|はな}が{咲|さ}いたあと、{綿毛|わたげ}で{種|たね}を{運|はこ}ぶ。',
       'タンポポの{花|はな}は、{晴|は}れた{日|ひ}に{開|ひら}く。',
       '{綿毛|わたげ}は、{風|かぜ}に{乗|の}って{飛|と}ぶ。',
-      'タンポポは、{綿毛|わたげ}ができてから{花|はな}が{咲|さ}く。']),
+      'タンポポは、{綿毛|わたげ}ができてから{花|はな}が{咲|さ}く。'],
+     'topic', '{花|はな}の{話|はなし}から、{綿毛|わたげ}の{話|はなし}に{変|か}わりました。'),
     ('b05', ['{町|まち}の{図書館|としょかん}には、{本|ほん}がたくさんあります。',
              '{図書館|としょかん}を{使|つか}うときには、{決|き}まりがあります。まず、{大|おお}きな{声|こえ}で{話|はな}しません。',
              '{次|つぎ}に、{本|ほん}を{大切|たいせつ}に{扱|あつか}います。',
@@ -661,7 +668,8 @@ DR_PASSAGES = {'beginner': [
      ['{図書館|としょかん}には{本|ほん}がたくさんあり、{使|つか}うときには{決|き}まりがある。',
       '{町|まち}の{図書館|としょかん}には、{本|ほん}がたくさんある。',
       '{図書館|としょかん}では、{大|おお}きな{声|こえ}で{話|はな}さない。',
-      '{図書館|としょかん}の{本|ほん}は、{返|かえ}さなくてもよい。']),
+      '{図書館|としょかん}の{本|ほん}は、{返|かえ}さなくてもよい。'],
+     'topic', '{図書館|としょかん}の{紹介|しょうかい}から、{決|き}まりの{話|はなし}に{変|か}わりました。'),
     ('b06', ['{新幹線|しんかんせん}は、とても{速|はや}く{走|はし}る{電車|でんしゃ}です。',
              '{先頭|せんとう}は、{鳥|とり}のくちばしのように、{長|なが}くとがっています。',
              'この{形|かたち}のおかげで、{空気|くうき}をうまくよけて{走|はし}れます。',
@@ -671,7 +679,53 @@ DR_PASSAGES = {'beginner': [
      ['{電車|でんしゃ}の{先頭|せんとう}の{形|かたち}は、{走|はし}る{速|はや}さに{合|あ}わせて{違|ちが}う。',
       '{新幹線|しんかんせん}の{先頭|せんとう}は、{長|なが}くとがっている。',
       '{町|まち}の{電車|でんしゃ}の{先頭|せんとう}は、{平|たい}らな{形|かたち}だ。',
-      '{電車|でんしゃ}の{先頭|せんとう}は、どれも{同|おな}じ{形|かたち}だ。']),
+      '{電車|でんしゃ}の{先頭|せんとう}は、どれも{同|おな}じ{形|かたち}だ。'],
+     'topic', '{新幹線|しんかんせん}の{話|はなし}から、{町|まち}の{電車|でんしゃ}の{話|はなし}に{変|か}わりました。'),
+    # ---- 物語文（切れ目の手がかり：場所・時間・だれの話か）----
+    ('s01', ['{休|やす}み{時間|じかん}、ケンは{教室|きょうしつ}で{絵|え}を{描|か}いていました。',
+             '{電車|でんしゃ}の{絵|え}が、もう{少|すこ}しで{出来上|できあ}がります。',
+             '{次|つぎ}の{時間|じかん}は{体育|たいいく}です。ケンは、みんなと{校庭|こうてい}に{出|で}ました。',
+             '{校庭|こうてい}では、{縄跳|なわと}びの{練習|れんしゅう}をしました。'],
+     3, '{教室|きょうしつ}で{絵|え}を{描|か}いたこと', '{校庭|こうてい}で{縄跳|なわと}びをしたこと', 'b',
+     ['{次|つぎ}の{時間|じかん}が{体育|たいいく}だったこと', '{校庭|こうてい}でサッカーをしたこと'],
+     ['ケンは{教室|きょうしつ}で{絵|え}を{描|か}いたあと、{校庭|こうてい}で{縄跳|なわと}びをした。',
+      'ケンは、{休|やす}み{時間|じかん}に{電車|でんしゃ}の{絵|え}を{描|か}いた。',
+      'ケンは、{校庭|こうてい}で{縄跳|なわと}びの{練習|れんしゅう}をした。',
+      'ケンは、{一日中|いちにちじゅう}{教室|きょうしつ}で{絵|え}を{描|か}いていた。'],
+     'place', '{教室|きょうしつ}から{校庭|こうてい}へ、{場所|ばしょ}が{変|か}わりました。'),
+    ('s02', ['ユイは、{自転車|じてんしゃ}ですいすい{走|はし}っています。',
+             '{去年|きょねん}の{夏|なつ}、ユイはまだ{自転車|じてんしゃ}に{乗|の}れませんでした。',
+             '{何度|なんど}も{転|ころ}んで、{膝|ひざ}をすりむきました。',
+             'それでも、{毎日|まいにち}{公園|こうえん}で{練習|れんしゅう}を{続|つづ}けました。'],
+     2, '{今|いま}のユイの{様子|ようす}', '{去年|きょねん}の{練習|れんしゅう}のこと', 'b',
+     ['{膝|ひざ}をすりむいたこと', '{自転車|じてんしゃ}を{買|か}ってもらったこと'],
+     ['ユイは{去年|きょねん}たくさん{練習|れんしゅう}して、{今|いま}は{自転車|じてんしゃ}に{乗|の}れる。',
+      'ユイは、{自転車|じてんしゃ}ですいすい{走|はし}っている。',
+      'ユイは{去年|きょねん}、{何度|なんど}も{転|ころ}んだ。',
+      'ユイは、{練習|れんしゅう}をしなくても{自転車|じてんしゃ}に{乗|の}れた。'],
+     'time', '{今|いま}の{話|はなし}から{去年|きょねん}の{話|はなし}へ、{時間|じかん}が{変|か}わりました。'),
+    ('s03', ['{姉|あね}のハルは、{弟|おとうと}の{誕生日|たんじょうび}に{渡|わた}すカードを{作|つく}っています。',
+             '{見|み}つからないように、{自分|じぶん}の{部屋|へや}でこっそり{色|いろ}を{塗|ぬ}りました。',
+             'そのころ、{弟|おとうと}のソラは{居間|いま}にいました。',
+             'ソラは、{姉|あね}が{遊|あそ}んでくれないので、つまらなく{思|おも}っていました。'],
+     3, 'カードを{作|つく}るハルのこと', '{居間|いま}にいるソラのこと', 'a',
+     ['カードに{色|いろ}を{塗|ぬ}ったこと', 'ケーキを{焼|や}いたこと'],
+     ['ハルがこっそりカードを{作|つく}っている{間|あいだ}、ソラはつまらなく{思|おも}っていた。',
+      'ハルは、{弟|おとうと}に{渡|わた}すカードを{作|つく}っている。',
+      'ソラは、{居間|いま}でつまらなく{思|おも}っていた。',
+      'ハルとソラは、{一緒|いっしょ}にカードを{作|つく}った。'],
+     'who', 'ハルの{話|はなし}から、ソラの{話|はなし}に{変|か}わりました。'),
+    ('s04', ['{日曜日|にちようび}、タクは{父|ちち}と{駅|えき}へ{行|い}きました。',
+             'ホームで、{特急|とっきゅう}{電車|でんしゃ}が{来|く}るのを{待|ま}ちました。',
+             '{電車|でんしゃ}が{来|く}ると、タクは{夢中|むちゅう}で{写真|しゃしん}を{撮|と}りました。',
+             '{家|いえ}に{帰|かえ}ると、{撮|と}った{写真|しゃしん}を{母|はは}に{見|み}せました。{母|はは}は「よく{撮|と}れたね」と{言|い}いました。'],
+     4, '{駅|えき}で{電車|でんしゃ}の{写真|しゃしん}を{撮|と}ったこと', '{家|いえ}で{写真|しゃしん}を{見|み}せたこと', 'a',
+     ['ホームで{電車|でんしゃ}を{待|ま}ったこと', '{特急|とっきゅう}{電車|でんしゃ}に{乗|の}ったこと'],
+     ['タクは{駅|えき}で{電車|でんしゃ}の{写真|しゃしん}を{撮|と}り、{家|いえ}で{母|はは}に{見|み}せた。',
+      'タクは、{駅|えき}で{特急|とっきゅう}{電車|でんしゃ}の{写真|しゃしん}を{撮|と}った。',
+      '{母|はは}は、「よく{撮|と}れたね」と{言|い}った。',
+      'タクは、{母|はは}と{駅|えき}へ{電車|でんしゃ}を{見|み}に{行|い}った。'],
+     'place', '{駅|えき}から{家|いえ}へ、{場所|ばしょ}が{変|か}わりました。'),
 ]}
 DR_SKILLS = {
     'boundary': ('切れ目を見つける', '話題が変わるところ（意味段落の切れ目）を見つける。'),
@@ -681,6 +735,7 @@ DR_SKILLS = {
 # True にすると、集約アプリの「きょう やること」の候補に入る。教材台帳は登録済みの行を上書きしないので、
 # 変えるときは台帳（chokomana_learning_catalog）の kotoba.danraku.* のメニュー行の is_active も直すこと。
 DR_ACTIVE = False
+DR_CUES = {'place': '{場所|ばしょ}', 'time': '{時間|じかん}', 'who': 'だれの{話|はなし}か', 'topic': '{何|なに}の{話|はなし}か'}
 
 
 DR_MARKS = 'アイウエオカキク'  # 段落の記号。選択肢の番号（1番〜4番）とまぎれないよう、数字にしない。
@@ -754,15 +809,15 @@ def danraku_content():
                  instance_parameters=None, is_active=True))
 
     for level, passages in DR_PASSAGES.items():
-        for pid, paragraphs, cut, head_a, head_b, ask, label_wrong, whole in passages:
+        for pid, paragraphs, cut, head_a, head_b, ask, label_wrong, whole, cue, cue_text in passages:
             n = len(paragraphs)
-            assert 2 <= cut <= n and len(label_wrong) == 2 and len(whole) == 4, pid
+            assert 2 <= cut <= n and len(label_wrong) == 2 and len(whole) == 4 and cue in DR_CUES, pid
             range_a, range_b = _dr_range(1, cut - 1), _dr_range(cut, n)
             add(level, pid, 1, paragraphs, cut, 'boundary', '{話|はなし}の{切|き}れ{目|め}',
                 'この{文章|ぶんしょう}を、2つのまとまりに{分|わ}けるよ。{話|はなし}が{変|か}わるのは、どこから？',
                 [f'{DR_MARKS[cut - 1]}から'] + [f'{DR_MARKS[i - 1]}から' for i in range(2, n + 1) if i != cut],
-                f'{range_a}は「{head_a}」、{range_b}は「{head_b}」の{{話|はなし}}です。{DR_MARKS[cut - 1]}から{{話|はなし}}が{{変|か}}わります。',
-                '{何|なに}について{書|か}いてあるかを、1つずつ{短|みじか}く{言|い}ってみよう。{同|おな}じ{話|はなし}が{続|つづ}いているところは、1つのまとまりだよ。')
+                f'{range_a}は「{head_a}」、{range_b}は「{head_b}」の{{話|はなし}}です。{DR_MARKS[cut - 1]}から{{話|はなし}}が{{変|か}}わります。{{手|て}}がかりは「{DR_CUES[cue]}」。{cue_text}',
+                '{場所|ばしょ}・{時間|じかん}・だれの{話|はなし}か・{何|なに}の{話|はなし}かが{変|か}わるところを{探|さが}そう。{同|おな}じ{話|はなし}が{続|つづ}いているところは、1つのまとまりだよ。')
             asked, head, other = (range_a, head_a, head_b) if ask == 'a' else (range_b, head_b, head_a)
             add(level, pid, 2, paragraphs, cut, 'label', 'まとまりの{見出|みだ}し',
                 f'{asked}のまとまりは、{{何|なん}}の{{話|はなし}}？',
@@ -3468,6 +3523,28 @@ KOTOBA_KENTEI_CSS = ('.cm-kt-grade{display:flex;align-items:center;gap:10px;flex
 KOTOBA_DANRAKU_JS = r"""
 // ---- 意味段落（danraku）：段落に番号を付けた文章を、内容のまとまりで分ける ----
 function cmDrIs(q){return !!q&&q.kind==='danraku'}
+// まちがえたら入れ直し：1回目にまちがえたら、答えは出さずに、同じ問題をもう一度だけ選ぶ（文章を見直す）。
+// ・成績（正解数・メダル・記録）は1回目の答えのまま。2回目の答えは記録の redo に残し、学習記録には同じ問題の2回目の回答として出す。
+// ・2回目に正解なら「やり直して正解！」、ちがえば答えと解説を出す。入れ直しでは、文章の読み上げと音読はくり返さない。
+function cmDrRedoActive(){return !!(session&&session.cmDrRedo&&session.cmDrRedo.index===session.index&&session.phase==='question')}
+function cmDrRedoStart(v,correct){
+ const q=current();
+ if(!cmDrIs(q)||correct||cmDrRedoActive())return false;
+ session.cmDrRedo={index:session.index,answer:v,seconds:Math.round((Date.now()-started)/1000)};
+ persist();drawQuestion();return true;
+}
+function cmDrRedoApply(r){
+ const st=session&&session.cmDrRedo;
+ if(!st||st.index!==session.index)return;
+ r.redo={answer:r.answer,correct:r.correct===true};r.answer=st.answer;r.correct=false;r.seconds=(r.seconds||0)+(st.seconds||0);
+ delete r.noneChoiceCorrect;delete session.cmDrRedo;
+}
+function cmDrRedoNotice(q,p,speechTargets){
+ if(!cmDrIs(q)||!cmDrRedoActive())return;
+ const text='[[残念|ざんねん]]！ 「'+session.cmDrRedo.answer+'」ではないよ。もう[[一度|いちど]]、[[文章|ぶんしょう]]を[[見|み]]て[[選|えら]]ぼう。';
+ const node=el('p',{class:'notice cm-dr-redo',text});p.append(node);
+ speechTargets.push({node,speech:cmNaturalSpeech(text,q),splitSentences:false});
+}
 // 文章は段落ごとに記号ア・イ・ウ…（CSSで表示。読み上げや音読の文字には入れない）を付けて出す。
 // 切れ目の問題に答えたあと（答え合わせ・2問目・3問目）は、まとまりの境目に線を引く。
 function cmDrPassage(q){
@@ -3487,7 +3564,7 @@ KOTOBA_DANRAKU_CSS = (
     ".cm-dr-para{display:block;position:relative;margin:0 0 4px;padding-left:2.1em;counter-increment:cmdr}"
     ".cm-dr-para::before{content:counter(cmdr,katakana);position:absolute;left:0;top:.2em;width:1.6em;height:1.6em;line-height:1.6em;border-radius:50%;"
     "background:#2f6f5e;color:#fff;font-weight:700;font-size:.82em;text-align:center}"
-    ".cm-dr-para.cm-dr-cut{border-top:3px dashed #c2410c;margin-top:8px;padding-top:8px}.cm-dr-para.cm-dr-cut::before{top:calc(8px + .2em)}"
+    ".cm-dr-redo{border-left:4px solid #c2410c;font-weight:700}.cm-dr-para.cm-dr-cut{border-top:3px dashed #c2410c;margin-top:8px;padding-top:8px}.cm-dr-para.cm-dr-cut::before{top:calc(8px + .2em)}"
 )
 
 
@@ -3505,7 +3582,14 @@ def _kotoba_danraku_frontend(frontend):
          "else if(cmDrIs(q)){const drNode=cmDrPassage(q);p.append(drNode);speechTargets.push({node:drNode,speech:cmNaturalSpeech(q.passage,q),splitSentences:true})}"
          "else if(q.passage)addQuestionText('p',{class:'reading-passage'"),
         ("if(!q||q.kind!=='summary'||!session||session.index<1)return false;",
-         "if(!q||(q.kind!=='summary'&&q.kind!=='danraku')||!session||session.index<1)return false;"),
+         "if(cmDrIs(q)&&cmDrRedoActive())return true;if(!q||(q.kind!=='summary'&&q.kind!=='danraku')||!session||session.index<1)return false;"),
+        # まちがえたら入れ直し（1回だけ）。
+        ("if(cmSmPassageHeard(q))speechTargets.pop();", "if(cmSmPassageHeard(q))speechTargets.pop();cmDrRedoNotice(q,p,speechTargets);"),
+        ("cmSubmit(v,correct,null,inputMethod);let q=current(),r={id:q.id,", "cmSubmit(v,correct,null,inputMethod);if(cmDrRedoStart(v,correct))return;let q=current(),r={id:q.id,"),
+        ("session.answers.push(r);records.push(r);session.phase='feedback';", "cmDrRedoApply(r);session.answers.push(r);records.push(r);session.phase='feedback';"),
+        (" return r.correct?'正解！':'残念！';", " if(r.redo)return r.redo.correct?'やり直して正解！':'残念！';\n return r.correct?'正解！':'残念！';"),
+        ("root.dataset.feedback=r.correct?'correct':'incorrect';", "root.dataset.feedback=(r.correct||(r.redo&&r.redo.correct))?'correct':'incorrect';"),
+        ("function cmReadsIndependently(s){", "function cmReadsIndependently(s){if(s&&s.cmDrRedo&&s.cmDrRedo.index===s.index&&s.phase==='question')return false;"),
         # 1回のチャレンジは、文章2つ×3問。文章の中の問題は、いつも順番どおりに出す（要約の組み立てを使う）。
         ("function cmSmSessionIds(level,weak,review,count){", "function cmSmSessionIds(level,weak,review,count,kind='summary'){"),
         ("for(const q of bank.filter(q=>q.kind==='summary'&&q.level===level&&!cmGraduation.isExcluded(q))){",
