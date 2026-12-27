@@ -1253,6 +1253,281 @@ def _kotoba_text_fix_frontend(frontend):
     return frontend.replace(anchor, CM_KOTOBA_TEXT_FIX_JS.replace('__TABLE__', table) + anchor, 1)
 
 
+# ── 速すぎる回答への注意（2026-12-28、ちょこまな共通） ──────────────────────────────
+# 適当に答えている・答えを覚えているだけ、を防ぐため、速すぎる回答をその場で判定して、確かめと注意を画面と音声で出す。
+#   ・速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
+#     みまもりの「適当」と同じ物差し。境目は Supabase の chokomana-haste（cm_haste_limits_v1）が返す。記録が少ない単元では出さない。
+#   ・注意は、正誤や解説の読み上げが終わって静かになってから出す。アプリの記録・採点・読み上げの処理は変えない。
+#   ・同じ回に2回以上あったら、その回のメダルの色が1段階下がる（データベースの chokomana_medal_before_insert_v2）。
+#   ・このブロック（CM_HASTE_JS と cm_haste_config）は全アプリで同じ内容。アプリごとに違うのは CM_HASTE_APP と CM_HASTE_HOOKS だけ。
+CM_HASTE_APP = 'kotoba'
+CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v1
+   速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
+   境目は Supabase の chokomana-haste（cm_haste_limits_v1）から受け取る。まだ記録が少なく境目がない単元では何も出さない。
+   速すぎる回答のたびに、確かめ（考えて答えたか）と注意を画面と音声で出す。記録は chokomana-haste に残し、
+   同じ回に2回以上あったら、データベース側でその回のメダルの色が1段階下がる。
+   各アプリは、記録の共通処理（cmTrackUnitTime）から cmHaste.event(event, owner) を呼ぶ。結果画面のメダルの色は cmHaste.lower(回のID, 色) を通す。
+   回答の記録・採点・読み上げの処理そのものは変えない。注意は、アプリの読み上げ（正誤や解説）が終わって静かになってから出す。
+   それまでと、注意を出している間は、画面の操作だけを受け付けない（最長30秒で必ず注意を出し、ボタンは必ず使えるようになる）。 */
+(()=>{
+ if(window.cmHaste)return;
+ const api=window.cmHaste={event(){},response(){},configure(){},lower(a,g){return g},active:false};
+ let cfg=null,profile=null,limits=null,limitsAt=0,loading=null;
+ const sessions=new Map(),units=new Map(),seen=new Set();
+ let open=null,waiting=[];
+ const synth=window.speechSynthesis||null;
+ let lastRate=1,lastVolume=1;
+ const media=new Set();
+
+ function call(body){
+  if(!cfg||!profile)return Promise.resolve(null);
+  return fetch(cfg.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,token:cfg.token,profile,app:cfg.app}),keepalive:true})
+   .then(r=>r.ok?r.json():null).catch(()=>null);
+ }
+ function loadLimits(force){
+  if(!cfg||!profile||loading)return loading;
+  if(!force&&limits&&Date.now()-limitsAt<600000)return null;
+  if(!force&&!limits&&Date.now()-limitsAt<60000)return null;
+  limitsAt=Date.now();
+  loading=call({action:'limits'}).then(j=>{if(j&&j.menus&&typeof j.menus==='object'){limits=j;api.active=true}}).finally(()=>{loading=null});
+  return loading;
+ }
+ api.configure=c=>{
+  if(!c||typeof c.url!=='string'||typeof c.token!=='string'||typeof c.app!=='string'||!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:\/])/.test(c.url))return;
+  const changed=!cfg||cfg.url!==c.url||cfg.app!==c.app;
+  cfg={url:c.url,token:c.token,app:c.app};
+  if(changed){limits=null;limitsAt=0;api.active=false}
+  if(typeof c.profile==='string'&&c.profile)learner(c.profile);
+  loadLimits(changed);
+ };
+ // 学習者（連携済みのときだけ分かる）。アプリの Python から届くか、記録の profile_id から分かる。
+ function learner(id){
+  if(typeof id!=='string'||!id||id===profile)return;
+  profile=id;limits=null;limitsAt=0;api.active=false;loadLimits(true);
+ }
+ addEventListener('message',e=>{const d=e.data;if(d&&d.type==='streamlit:render'&&d.args&&d.args.cm_haste)api.configure(d.args.cm_haste)});
+
+ function limitFor(menu){
+  if(!limits)return null;
+  const v=menu!=null&&Object.prototype.hasOwnProperty.call(limits.menus,menu)?limits.menus[menu]:limits.app;
+  return typeof v==='number'&&v>0?v:null;
+ }
+ function countKey(attempt){return 'cm_haste_n:'+attempt}
+ function warned(attempt){try{return parseInt(sessionStorage.getItem(countKey(attempt))||'0',10)||0}catch(e){return 0}}
+ // 結果画面に出すメダルの色：その回の注意が2回以上なら1段階下げた色を返す（何度呼んでも、下げた色を渡しても、1段階だけ）。
+ // 実際のメダルの色はデータベースが同じ決まりで決める。検定（合格＝金）には使わない。
+ const LOWER={gold:'silver',silver:'bronze',bronze:'white'};
+ api.lower=(attempt,grade)=>{
+  try{
+   if(!attempt||!LOWER[grade]&&grade!=='white')return grade;
+   const key='cm_haste_g:'+attempt;let memo=null;
+   try{memo=JSON.parse(sessionStorage.getItem(key)||'null')}catch(e){}
+   if(memo&&memo.to===grade)return grade;
+   if(warned(String(attempt))<2||!LOWER[grade])return grade;
+   const to=LOWER[grade];
+   try{sessionStorage.setItem(key,JSON.stringify({from:grade,to}))}catch(e){}
+   return to;
+  }catch(e){return grade}
+ };
+ function bump(attempt){
+  let n=0;
+  try{n=parseInt(sessionStorage.getItem(countKey(attempt))||'0',10)||0}catch(e){}
+  n++;
+  try{sessionStorage.setItem(countKey(attempt),String(n))}catch(e){}
+  return n;
+ }
+ // 共通の記録（session_started / item_presented / response_submitted）を見る。
+ api.event=(event,owner)=>{
+  try{
+   if(!event||typeof event!=='object')return;
+   learner(event.profile_id);
+   const p=event.payload||{},type=event.event_type;
+   if(type==='session_started'){if(event.attempt_id){sessions.set(event.attempt_id,p.menu_id??null);if(sessions.size>20)sessions.delete(sessions.keys().next().value)}loadLimits(false);return}
+   if(type==='item_presented'){if(event.occurrence_id&&p.unit_menu_id){units.set(event.occurrence_id,p.unit_menu_id);if(units.size>200)units.delete(units.keys().next().value)}return}
+   if(type!=='response_submitted'||p.response_index!==1)return;
+   if(p.response_status!=null&&p.response_status!=='answered')return;
+   const menu=units.get(event.occurrence_id)??(sessions.has(event.attempt_id)?sessions.get(event.attempt_id):owner&&owner.unitClock?owner.unitClock.menu:null);
+   api.response({attempt_id:event.attempt_id,occurrence_id:event.occurrence_id,question_id:event.question_id,menu_id:menu,ms:p.answer_latency_ms,correct:p.is_correct});
+  }catch(e){}
+ };
+ // 1問ぶんの最初の回答を判定する（共通の記録を使わないアプリはここを直接呼ぶ）。
+ api.response=r=>{
+  try{
+   if(!r)return false;
+   learner(r.profile_id);
+   if(!cfg||!profile||!r.attempt_id||!r.occurrence_id)return false;
+   const ms=Number(r.ms);
+   if(!Number.isFinite(ms)||ms<=0)return false;
+   const key=r.attempt_id+'|'+r.occurrence_id;
+   if(seen.has(key))return false;
+   // 境目をまだ受け取っている途中なら、届いてから一度だけ判定し直す。
+   if(!limits){const p=loadLimits(false)||loading;if(p&&!r.cmRetry)p.then(()=>{api.response({...r,cmRetry:true})});return false}
+   seen.add(key);if(seen.size>400)seen.delete(seen.values().next().value);
+   const limit=limitFor(r.menu_id);
+   if(limit===null||ms>=limit)return false;
+   const n=bump(String(r.attempt_id));
+   const row={attempt_id:String(r.attempt_id),occurrence_id:String(r.occurrence_id),question_id:r.question_id!=null?String(r.question_id):null,menu_id:r.menu_id!=null?String(r.menu_id):null};
+   call({action:'warn',...row,latency_ms:Math.round(ms),limit_ms:limit,is_correct:typeof r.correct==='boolean'?r.correct:null});
+   show(n,row);
+   return true;
+  }catch(e){return false}
+ };
+
+ // ── 読み上げ：アプリの読み上げには手を加えない（速さ・音量を見るだけ）。いま音が出ているかどうかを調べる ──
+ if(synth){
+  try{
+   const speak=synth.speak;
+   synth.speak=function(u){
+    try{if(u&&typeof u.rate==='number'&&!u.cmHaste){lastRate=u.rate;if(typeof u.volume==='number')lastVolume=u.volume}}catch(e){}
+    return speak.apply(this,arguments);
+   };
+  }catch(e){}
+ }
+ try{
+  const play=HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play=function(){
+   try{media.add(this);if(media.size>40)media.delete(media.values().next().value)}catch(e){}
+   return play.apply(this,arguments);
+  };
+ }catch(e){}
+ function sounding(){
+  try{if(synth&&(synth.speaking||synth.pending))return true}catch(e){}
+  for(const el of media){try{if(!el.paused&&!el.ended&&!el.loop&&Number.isFinite(el.duration)&&el.duration<45)return true}catch(e){}}
+  return false;
+ }
+
+ // ── 画面 ──
+ const R=(k,y)=>'<ruby>'+k+'<rt>'+y+'</rt></ruby>';
+ const LINES_FIRST=[
+  [R('答','こた')+'えるのが '+R('速','はや')+'すぎます。','答えるのが速すぎます。'],
+  [R('適当','てきとう')+'に '+R('解','と')+'いては だめですよ。','適当に解いてはだめですよ。'],
+  [R('答','こた')+'えを '+R('覚','おぼ')+'えているだけでも だめですよ。','答えを覚えているだけでもだめですよ。'],
+  [R('問題','もんだい')+'を よく '+R('読','よ')+'んで、'+R('考','かんが')+'えてから '+R('答','こた')+'えましょう。','問題をよく読んで、考えてから答えましょう。'],
+ ];
+ const LINE_MEDAL=[R('速','はや')+'すぎる '+R('答','こた')+'えが 2'+R('回','かい')+' ありました。'+R('今回','こんかい')+'の メダルは 1'+R('段階','だんかい')+' '+R('下','さ')+'がります。','速すぎる答えが2回ありました。今回のメダルは1段階下がります。'];
+ const LINE_AGAIN=[R('速','はや')+'すぎる '+R('答','こた')+'えが また ありました。','速すぎる答えがまたありました。'];
+ const LINE_ASK=[R('今','いま')+'の '+R('問題','もんだい')+'は、'+R('考','かんが')+'えて '+R('答','こた')+'えましたか？','今の問題は、考えて答えましたか？'];
+ const CSS='#cmHasteBack{position:fixed;inset:0;z-index:2147483600;background:transparent;transition:background .2s}#cmHasteBack.cm-haste-on{background:#1b222a99}'
+  +'#cmHasteBox{position:fixed;left:0;right:0;z-index:2147483601;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;pointer-events:none}'
+  +'#cmHasteCard{pointer-events:auto;width:min(460px,100%);max-height:100%;overflow:hidden;box-sizing:border-box;background:#fffdf5;color:#2b3440;border:3px solid #d9822b;border-radius:16px;padding:16px 16px 14px;box-shadow:0 10px 30px #0005;font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;text-align:center;word-break:keep-all;overflow-wrap:anywhere}'
+  +'#cmHasteCard h2{margin:0 0 8px;font-size:21px;line-height:2;color:#b4530c}'
+  +'#cmHasteCard p{margin:0;font-size:17px;line-height:2.1;font-weight:600}'
+  +'#cmHasteCard p.cm-haste-now{background:#ffe9a8;border-radius:8px}'
+  +'#cmHasteCard p.cm-haste-medal{color:#a3261b}'
+  +'#cmHasteCard .cm-haste-ask{margin-top:10px;padding-top:8px;border-top:2px dashed #e3c9a4;font-size:18px}'
+  +'#cmHasteCard rt{font-size:.5em;font-weight:500}'
+  +'#cmHasteBtns{display:flex;gap:10px;margin-top:10px}'
+  +'#cmHasteBtns button{flex:1;min-height:56px;border-radius:12px;border:2px solid #315f86;background:#fff;color:#1f4263;font-size:17px;font-weight:700;line-height:1.9;cursor:pointer;font-family:inherit}'
+  +'#cmHasteBtns button:disabled{opacity:.45;cursor:default}'
+  +'#cmHasteWait{margin-top:6px;font-size:13px!important;font-weight:500!important;color:#6a7480;line-height:1.9!important}';
+ function place(box){
+  let top=0,height=window.innerHeight||640;
+  try{
+   const frame=window.frameElement;
+   if(frame&&window.parent&&window.parent!==window){
+    const vv=window.parent.visualViewport,vTop=(vv&&vv.offsetTop)||0,vH=(vv&&vv.height)||window.parent.innerHeight;
+    const fTop=frame.getBoundingClientRect().top;
+    top=Math.max(0,vTop-fTop);
+    height=Math.max(200,Math.min(window.innerHeight-top,fTop+window.innerHeight-vTop,vH-Math.max(0,fTop-vTop),vH));
+   }
+  }catch(e){}
+  box.style.top=top+'px';box.style.height=height+'px';
+ }
+ function show(n,row){
+  if(open){waiting.push([n,row]);return}
+  if(!document.getElementById('cmHasteCss')){const st=document.createElement('style');st.id='cmHasteCss';st.textContent=CSS;document.head.appendChild(st)}
+  // まず操作だけを止める（見た目は変えない）。アプリの読み上げが終わって静かになったら注意を出す。
+  const back=document.createElement('div');back.id='cmHasteBack';
+  document.body.append(back);
+  const state=open={row,back,box:null,timer:null,done:false,guard:null,at:0,ready:false,since:Date.now(),quiet:0,keys:null};
+  const stop=e=>{e.stopPropagation()};
+  ['click','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend'].forEach(t=>back.addEventListener(t,stop));
+  state.keys=e=>{if(state.box&&state.box.contains(e.target))return;if(e.key==='Tab')return;e.stopPropagation();e.preventDefault()};
+  addEventListener('keydown',state.keys,true);
+  state.timer=setInterval(()=>{
+   if(open!==state){clearInterval(state.timer);return}
+   const now=Date.now();
+   if(sounding())state.quiet=0;else if(!state.quiet)state.quiet=now;
+   if((state.quiet&&now-state.quiet>=1200&&now-state.since>=600)||now-state.since>=30000){clearInterval(state.timer);dialog(state,n)}
+  },150);
+ }
+ function dialog(state,n){
+  const lines=n>=2?[n===2?LINE_MEDAL:LINE_AGAIN,LINES_FIRST[1],LINES_FIRST[2],LINES_FIRST[3]]:LINES_FIRST.slice(1);
+  const box=state.box=document.createElement('div');box.id='cmHasteBox';
+  const card=document.createElement('div');card.id='cmHasteCard';card.setAttribute('role','alertdialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-labelledby','cmHasteTitle');
+  const h=document.createElement('h2');h.id='cmHasteTitle';h.innerHTML=LINES_FIRST[0][0];card.appendChild(h);
+  const parts=[[h,LINES_FIRST[0][1]]];
+  lines.forEach(l=>{const p=document.createElement('p');p.innerHTML=l[0];if(l===LINE_MEDAL)p.className='cm-haste-medal';card.appendChild(p);parts.push([p,l[1]])});
+  const ask=document.createElement('p');ask.className='cm-haste-ask';ask.innerHTML=LINE_ASK[0];card.appendChild(ask);parts.push([ask,LINE_ASK[1]]);
+  const btns=document.createElement('div');btns.id='cmHasteBtns';
+  const mk=(html,value)=>{const b=document.createElement('button');b.type='button';b.innerHTML=html;b.disabled=true;b.onclick=()=>close(value);btns.appendChild(b);return b};
+  const b1=mk(R('考','かんが')+'えて '+R('答','こた')+'えた','thought'),b2=mk(R('適当','てきとう')+'に '+R('答','こた')+'えた','guessed');
+  card.appendChild(btns);
+  const wait=document.createElement('p');wait.id='cmHasteWait';wait.innerHTML=R('最後','さいご')+'まで '+R('聞','き')+'いてから '+R('答','こた')+'えてね。';card.appendChild(wait);
+  box.appendChild(card);state.back.classList.add('cm-haste-on');document.body.append(box);
+  place(box);
+  state.at=Date.now();
+  state.timer=setInterval(()=>place(box),300);
+  // 最後まで読み終えたら（読み上げが使えないときも4秒たったら）ボタンを使えるようにする。
+  const ready=()=>{if(open!==state||state.ready)return;const left=4000-(Date.now()-state.at);if(left>0){clearTimeout(state.guard);state.guard=setTimeout(ready,left);return}state.ready=true;clearTimeout(state.guard);parts.forEach(([el])=>el.classList.remove('cm-haste-now'));b1.disabled=b2.disabled=false;wait.hidden=true;try{b1.focus({preventScroll:true})}catch(e){}};
+  // 読み上げ（文ごとに、読んでいる箇所を強調する）。
+  let spoke=false;
+  if(synth&&typeof SpeechSynthesisUtterance!=='undefined'){
+   try{
+    parts.forEach(([el,text],i)=>{
+     const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=Math.min(1.3,Math.max(.7,lastRate||1));u.volume=Math.min(1,Math.max(.3,lastVolume||1));u.cmHaste=true;
+     u.onstart=()=>{if(open!==state)return;parts.forEach(([x])=>x.classList.remove('cm-haste-now'));el.classList.add('cm-haste-now')};
+     if(i===parts.length-1){u.onend=ready;u.onerror=ready}
+     synth.speak(u);
+    });
+    spoke=true;
+   }catch(e){}
+  }
+  if(!state.ready)state.guard=setTimeout(ready,spoke?22000:4000);
+ }
+ function close(value){
+  const state=open;if(!state||state.done)return;state.done=true;
+  clearInterval(state.timer);clearTimeout(state.guard);
+  removeEventListener('keydown',state.keys,true);
+  call({action:'report',attempt_id:state.row.attempt_id,occurrence_id:state.row.occurrence_id,self_report:value});
+  state.back.remove();if(state.box)state.box.remove();
+  open=null;
+  const next=waiting.shift();
+  if(next)show(next[0],next[1]);
+ }
+})();"""
+CM_HASTE_HOOKS = (
+    ('function cmTrackUnitTime(owner, event){\n',
+     'function cmTrackUnitTime(owner, event){\n try{window.cmHaste&&window.cmHaste.event(event,owner)}catch(e){}\n'),
+)
+def cm_haste_config(url, key, profile=None):
+    import hmac as _hmac, hashlib as _hashlib, time as _time
+    from datetime import datetime as _dt, timezone as _tz
+    url = str(url or '').strip().rstrip('/'); key = str(key or '').strip()
+    if not url or not key or _time.time() - _CM_TTS_FAILED_AT[0] < 300:
+        return None
+    try:
+        shared = _cm_tts_shared_secret(url, key)  # 読み上げと同じ共有シークレット（1時間覚えているので通信は増えない）
+    except Exception:
+        _CM_TTS_FAILED_AT[0] = _time.time()
+        return None
+    day = _dt.now(_tz.utc).strftime('%Y-%m-%d')
+    config = {'url': url + '/functions/v1/chokomana-haste', 'app': CM_HASTE_APP,
+              'token': _hmac.new(shared.encode(), ('cm-haste:' + CM_HASTE_APP + ':' + day).encode(), _hashlib.sha256).hexdigest()}
+    if profile:
+        config['profile'] = str(profile)
+    return config
+def _cm_haste_frontend(frontend):
+    # 読み上げ（クラウド音声）のすぐ後ろに読み込む。
+    tail = "nativeFlag('paused')});\n }catch(e){}\n})();"
+    assert frontend.count(tail) == 1, "haste anchor"
+    frontend = frontend.replace(tail, tail + "\n" + CM_HASTE_JS, 1)
+    for old, new in CM_HASTE_HOOKS:
+        assert frontend.count(old) == 1, "haste hook: " + old[:60]
+        frontend = frontend.replace(old, new, 1)
+    return frontend
+
+
 def _cm_cloud_tts_frontend(frontend):
     anchor = "function speak(text,{onStart,onEnd,onFailure,onCancel,onPartStart,onPartEnd,onBoundary,immediate=false,required=false}={}){\n stopSpeech();"
     assert frontend.count(anchor) == 1, "cloud tts anchor"
@@ -4046,6 +4321,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_remake_frontend(frontend)
     frontend = _kotoba_text_fix_frontend(frontend)
     frontend = _cm_cloud_tts_frontend(frontend)
+    frontend = _cm_haste_frontend(frontend)
     digest = hashlib.sha256(("split-files-v3" + repr([row[2] for row in asset_stamp]) + audio_digest + art_digest + frontend).encode()).hexdigest()[:16]
     folder = Path(tempfile.gettempdir()) / ("chocomana_component_" + digest)
     folder.mkdir(parents=True, exist_ok=True)
@@ -5356,6 +5632,7 @@ def main():
         args['preview_question']={'id':preview['id'],'found':bool(preview.get('found')),'bank_id':str(q.get('id') or str(preview.get('question_id') or '').split(':')[0]),
                                   'question_id':str(preview.get('question_id') or ''),'level':level}
     args['cm_tts']=cm_tts_config(url,key)
+    args['cm_haste']=None if preview else cm_haste_config(url,key)
     ai_key=secret('OPENAI_API_KEY')
     args['voice_ai_enabled']=bool(context and ai_key)
     args['voice_ai_result']=st.session_state.get('voice_ai_result')
