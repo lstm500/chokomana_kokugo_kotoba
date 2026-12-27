@@ -603,6 +603,188 @@ SUMMARY_ROWS, SUMMARY_BANK, SUMMARY_META, SUMMARY_MENUS, SUMMARY_RETELL = summar
 CATALOG_ROWS += SUMMARY_ROWS
 
 
+# ---- 意味段落（2026-12-27）----
+# 文章を「内容のまとまり」で分ける単元。同じ日に要約を何本もやるのではなく、1つの長めの文章の
+# 「どこで話が変わるか」を見つける（切れ目）→ まとまりに見出しをつける → 全体をまとめる、の3問を続けて出す。
+# 1回のチャレンジは、文章2つ×3問＝6問。文章は段落に記号（ア・イ・ウ…）を付けて表示し、最初に一度だけ読み上げる。
+# 初級：段落4つ・切れ目1か所（2つのまとまり）。まだ試作なので、教材台帳には is_active=false で出す
+# （集約アプリの「きょう やること」と、みまもりの「今週の提案」には出ない。アプリの中からは選べる）。
+# 各文章：(ID, 段落, 2つ目のまとまりが始まる段落（1から数えて何番目か）, 前のまとまりの見出し, 後ろのまとまりの見出し,
+#          見出しを聞くまとまり('a'=前 / 'b'=後ろ), 見出しのまちがい2つ[細かすぎる, 書いていない], 全体のまとめ[正解, 前だけ, 後ろだけ・細かい, 内容がちがう])
+DR_PASSAGES = {'beginner': [
+    ('b01', ['{朝|あさ}の{駅|えき}には、たくさんの{人|ひと}がいます。',
+             '{会社|かいしゃ}や{学校|がっこう}へ{行|い}く{人|ひと}が、{急|いそ}いで{電車|でんしゃ}に{乗|の}ります。',
+             'ところが、{昼|ひる}の{駅|えき}は{静|しず}かです。',
+             '{電車|でんしゃ}の{中|なか}にも、{座|すわ}れる{席|せき}がたくさんあります。'],
+     3, '{朝|あさ}の{駅|えき}の{様子|ようす}', '{昼|ひる}の{駅|えき}の{様子|ようす}', 'b',
+     ['{電車|でんしゃ}の{席|せき}の{数|かず}', '{駅|えき}で{働|はたら}く{人|ひと}の{仕事|しごと}'],
+     ['{駅|えき}の{様子|ようす}は、{朝|あさ}と{昼|ひる}で{違|ちが}う。',
+      '{朝|あさ}の{駅|えき}には、{急|いそ}ぐ{人|ひと}がたくさんいる。',
+      '{昼|ひる}の{電車|でんしゃ}は、{席|せき}に{座|すわ}れる。',
+      '{駅|えき}は、{朝|あさ}も{昼|ひる}も{人|ひと}でいっぱいだ。']),
+    ('b02', ['{学校|がっこう}の{庭|にわ}に、ウサギの{小屋|こや}があります。{白|しろ}いウサギが2{匹|ひき}います。',
+             'ウサギの{世話|せわ}は、{当番|とうばん}の{子|こ}がします。まず、{草|くさ}やニンジンをあげます。',
+             '{次|つぎ}に、{水|みず}を{新|あたら}しいものに{替|か}えます。',
+             '{最後|さいご}に、{小屋|こや}を{掃除|そうじ}します。'],
+     2, '{学校|がっこう}にいるウサギの{紹介|しょうかい}', 'ウサギの{世話|せわ}の{仕方|しかた}', 'b',
+     ['ウサギの{小屋|こや}の{掃除|そうじ}', 'ウサギの{好|す}きな{遊|あそ}び'],
+     ['{学校|がっこう}にはウサギがいて、{当番|とうばん}の{子|こ}が{世話|せわ}をしている。',
+      '{学校|がっこう}の{庭|にわ}に、{白|しろ}いウサギが2{匹|ひき}いる。',
+      '{当番|とうばん}の{子|こ}は、ウサギに{草|くさ}やニンジンをあげる。',
+      'ウサギの{世話|せわ}は、{先生|せんせい}が{一人|ひとり}でしている。']),
+    ('b03', ['{明日|あした}は{遠足|えんそく}です。{僕|ぼく}は、リュックにタオルと{敷物|しきもの}を{入|い}れました。',
+             '{水筒|すいとう}とおやつも{用意|ようい}しました。',
+             '{夜|よる}は、{早|はや}く{布団|ふとん}に{入|はい}りました。',
+             'ところが、{朝|あさ}{起|お}きると、{雨|あめ}が{降|ふ}っていました。{遠足|えんそく}は{来週|らいしゅう}になりました。'],
+     4, '{遠足|えんそく}の{前|まえ}の{日|ひ}の{準備|じゅんび}', '{雨|あめ}で{遠足|えんそく}が{延|の}びたこと', 'a',
+     ['{水筒|すいとう}とおやつの{用意|ようい}', '{遠足|えんそく}で{行|い}った{場所|ばしょ}'],
+     ['{遠足|えんそく}の{準備|じゅんび}をしたが、{雨|あめ}で{来週|らいしゅう}に{延|の}びた。',
+      '{僕|ぼく}は、{遠足|えんそく}の{準備|じゅんび}をして、{早|はや}く{寝|ね}た。',
+      '{朝|あさ}{起|お}きると、{雨|あめ}が{降|ふ}っていた。',
+      '{雨|あめ}が{降|ふ}ったが、{遠足|えんそく}に{出|で}かけた。']),
+    ('b04', ['{春|はる}になると、タンポポの{黄色|きいろ}い{花|はな}が{咲|さ}きます。',
+             '{花|はな}は、{晴|は}れた{日|ひ}に{開|ひら}き、{夜|よる}や{雨|あめ}の{日|ひ}には{閉|と}じます。',
+             '{花|はな}が{終|お}わると、{白|しろ}い{綿毛|わたげ}ができます。',
+             '{綿毛|わたげ}は{風|かぜ}に{乗|の}って、{種|たね}を{遠|とお}くへ{運|はこ}びます。'],
+     3, 'タンポポの{花|はな}のこと', 'タンポポの{綿毛|わたげ}のこと', 'a',
+     ['{雨|あめ}の{日|ひ}の{天気|てんき}のこと', 'タンポポの{根|ね}のこと'],
+     ['タンポポは{花|はな}が{咲|さ}いたあと、{綿毛|わたげ}で{種|たね}を{運|はこ}ぶ。',
+      'タンポポの{花|はな}は、{晴|は}れた{日|ひ}に{開|ひら}く。',
+      '{綿毛|わたげ}は、{風|かぜ}に{乗|の}って{飛|と}ぶ。',
+      'タンポポは、{綿毛|わたげ}ができてから{花|はな}が{咲|さ}く。']),
+    ('b05', ['{町|まち}の{図書館|としょかん}には、{本|ほん}がたくさんあります。',
+             '{図書館|としょかん}を{使|つか}うときには、{決|き}まりがあります。まず、{大|おお}きな{声|こえ}で{話|はな}しません。',
+             '{次|つぎ}に、{本|ほん}を{大切|たいせつ}に{扱|あつか}います。',
+             'そして、{借|か}りた{本|ほん}は、{決|き}められた{日|ひ}までに{返|かえ}します。'],
+     2, '{図書館|としょかん}の{紹介|しょうかい}', '{図書館|としょかん}を{使|つか}うときの{決|き}まり', 'b',
+     ['{本|ほん}を{返|かえ}す{日|ひ}', '{図書館|としょかん}が{開|ひら}く{時間|じかん}'],
+     ['{図書館|としょかん}には{本|ほん}がたくさんあり、{使|つか}うときには{決|き}まりがある。',
+      '{町|まち}の{図書館|としょかん}には、{本|ほん}がたくさんある。',
+      '{図書館|としょかん}では、{大|おお}きな{声|こえ}で{話|はな}さない。',
+      '{図書館|としょかん}の{本|ほん}は、{返|かえ}さなくてもよい。']),
+    ('b06', ['{新幹線|しんかんせん}は、とても{速|はや}く{走|はし}る{電車|でんしゃ}です。',
+             '{先頭|せんとう}は、{鳥|とり}のくちばしのように、{長|なが}くとがっています。',
+             'この{形|かたち}のおかげで、{空気|くうき}をうまくよけて{走|はし}れます。',
+             '{一方|いっぽう}、{町|まち}の{中|なか}を{走|はし}る{電車|でんしゃ}の{先頭|せんとう}は、{平|たい}らな{形|かたち}です。ゆっくり{走|はし}るので、とがらせなくてもよいのです。'],
+     4, '{新幹線|しんかんせん}の{先頭|せんとう}の{形|かたち}と、そのわけ', '{町|まち}の{電車|でんしゃ}の{先頭|せんとう}の{形|かたち}', 'a',
+     ['{鳥|とり}のくちばしの{形|かたち}', '{新幹線|しんかんせん}の{座席|ざせき}の{数|かず}'],
+     ['{電車|でんしゃ}の{先頭|せんとう}の{形|かたち}は、{走|はし}る{速|はや}さに{合|あ}わせて{違|ちが}う。',
+      '{新幹線|しんかんせん}の{先頭|せんとう}は、{長|なが}くとがっている。',
+      '{町|まち}の{電車|でんしゃ}の{先頭|せんとう}は、{平|たい}らな{形|かたち}だ。',
+      '{電車|でんしゃ}の{先頭|せんとう}は、どれも{同|おな}じ{形|かたち}だ。']),
+]}
+DR_SKILLS = {
+    'boundary': ('切れ目を見つける', '話題が変わるところ（意味段落の切れ目）を見つける。'),
+    'label': ('まとまりに見出しをつける', 'いくつかの段落に共通する話題を、短い言葉で言う。'),
+    'whole': ('全体をまとめる', 'まとまりどうしをつなげて、文章全体の内容を言う。'),
+}
+# True にすると、集約アプリの「きょう やること」の候補に入る。教材台帳は登録済みの行を上書きしないので、
+# 変えるときは台帳（chokomana_learning_catalog）の kotoba.danraku.* のメニュー行の is_active も直すこと。
+DR_ACTIVE = False
+
+
+DR_MARKS = 'アイウエオカキク'  # 段落の記号。選択肢の番号（1番〜4番）とまぎれないよう、数字にしない。
+
+
+def _dr_range(first, last):
+    """段落の記号の言い方（アとイ／イからエ／エ）。"""
+    a, b = DR_MARKS[first - 1], DR_MARKS[last - 1]
+    return a if first == last else f'{a}{"と" if last == first + 1 else "から"}{b}'
+
+
+def danraku_content():
+    version = CONTENT_VERSION_SM
+    kind, root = 'danraku', 'kotoba.danraku'
+    rows, questions, metadata, menus = [], [], {}, {}
+
+    def register(entry_type, entry_id, payload):
+        rows.append(dict(schema_version=1, source_app='kotoba', content_version=version,
+                         entry_type=entry_type, entry_id=entry_id, payload=payload))
+
+    def digest(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def skill_row(skill_id, label, parent, definition):
+        register('skill', skill_id, dict(skill_id=skill_id, label=label, parent_skill_id=parent, category_id=kind,
+                                         definition=definition, observation_rule='対応する問題への回答を記録する。内面的理解を直接測定しない。',
+                                         prerequisite_skill_ids=None, progression_group_id=root, difficulty_axes=['content_difficulty'], is_active=True))
+
+    skill_row(root, '意味段落', None, '文章を内容のまとまりで分け、まとまりごとの話題と全体の内容をつかむ力。')
+    for key, (label, definition) in DR_SKILLS.items():
+        skill_row(f'{root}.{key}', label, root, definition)
+    all_skills = [root] + [f'{root}.{k}' for k in DR_SKILLS]
+
+    template = next(row['payload'] for row in CATALOG_SUPPLEMENT_ROWS
+                    if row['entry_id'] == 'kotoba.wago.beginner' and row['content_version'] == version)
+    labels = {'beginner': ('初級', 1), 'intermediate': ('中級', 2), 'advanced': ('上級', 3)}
+    levels = [level for level in labels if DR_PASSAGES.get(level)]
+    for index, level in enumerate(levels):
+        label, order = labels[level]
+        menu = json.loads(json.dumps(template, ensure_ascii=False)
+                          .replace('kotoba.wago', root).replace('"wago"', '"' + kind + '"').replace('和語', '意味段落'))
+        menu.update(menu_id=f'{root}.{level}', label=f'意味段落・{label}', difficulty_id=level, difficulty_label=label, difficulty_order=order,
+                    skill_ids=all_skills, available_skill_ids=all_skills, stamp_char='段', reading='だん', is_active=DR_ACTIVE,
+                    next_menu_ids=[f'{root}.{levels[index + 1]}'] if index + 1 < len(levels) else [],
+                    question_count_default=6, question_count_options=[6], estimated_duration_ms=420000,
+                    selection_instructions=['アプリを開く', 'チャレンジを選ぶ', f'意味段落の難易度を{label}にする', '開始を押す'])
+        menus[menu['menu_id']] = menu
+        register('menu', menu['menu_id'], menu)
+
+    def add(level, passage_id, order, paragraphs, cut, skill, word, prompt, options, explanation, hint):
+        bank_id = f'danraku-{passage_id}-{order}'
+        question = dict(id=bank_id, kind=kind, level=level, word=_sm_rb(word), prompt=_sm_rb(prompt),
+                        options=[_sm_rb(o) for o in options], answer=_sm_rb(options[0]), explanation=_sm_rb(explanation),
+                        hint=_sm_rb(hint), emoji='', passage=_sm_rb('\n'.join(paragraphs)), passage_id='danraku-' + passage_id,
+                        passage_order=order, ui='choice', paras=[_sm_rb(p) for p in paragraphs], cut=cut)
+        questions.append(question)
+        snapshot = {k: question[k] for k in ('word', 'prompt', 'options', 'answer', 'explanation', 'hint', 'passage')}
+        content_hash = digest(json.dumps(question, ensure_ascii=False, sort_keys=True))
+        question_id = f'{bank_id}:{content_hash[:16]}'
+        choices = {value: 'choice-' + digest(value)[:16] for value in question['options']}
+        assert len(choices) == len(question['options']), bank_id
+        common = dict(question_id=question_id, question_family_id=f'{root}.{skill}', skill_ids=[root, f'{root}.{skill}'],
+                      passage_id='danraku-' + passage_id, related_material_id='danraku-' + passage_id,
+                      assessment_method='automatic', response_format='choice')
+        metadata[bank_id] = dict(common, choices=choices)
+        register('question', question_id, dict(common, legacy_question_id=bank_id, menu_ids=[f'{root}.{level}'],
+                 difficulty_id=level, difficulty_axes={'content_difficulty': level}, content_hash=content_hash,
+                 correct_answer_spec={'choice_id': choices[question['answer']], 'assessment': 'exact_choice'},
+                 choice_ids=list(choices.values()), choice_count=len(choices), target_expression=_sm_plain(word),
+                 content_snapshot=snapshot, is_generated=False, generator_id=None, generator_version=None,
+                 instance_parameters=None, is_active=True))
+
+    for level, passages in DR_PASSAGES.items():
+        for pid, paragraphs, cut, head_a, head_b, ask, label_wrong, whole in passages:
+            n = len(paragraphs)
+            assert 2 <= cut <= n and len(label_wrong) == 2 and len(whole) == 4, pid
+            range_a, range_b = _dr_range(1, cut - 1), _dr_range(cut, n)
+            add(level, pid, 1, paragraphs, cut, 'boundary', '{話|はなし}の{切|き}れ{目|め}',
+                'この{文章|ぶんしょう}を、2つのまとまりに{分|わ}けるよ。{話|はなし}が{変|か}わるのは、どこから？',
+                [f'{DR_MARKS[cut - 1]}から'] + [f'{DR_MARKS[i - 1]}から' for i in range(2, n + 1) if i != cut],
+                f'{range_a}は「{head_a}」、{range_b}は「{head_b}」の{{話|はなし}}です。{DR_MARKS[cut - 1]}から{{話|はなし}}が{{変|か}}わります。',
+                '{何|なに}について{書|か}いてあるかを、1つずつ{短|みじか}く{言|い}ってみよう。{同|おな}じ{話|はなし}が{続|つづ}いているところは、1つのまとまりだよ。')
+            asked, head, other = (range_a, head_a, head_b) if ask == 'a' else (range_b, head_b, head_a)
+            add(level, pid, 2, paragraphs, cut, 'label', 'まとまりの{見出|みだ}し',
+                f'{asked}のまとまりは、{{何|なん}}の{{話|はなし}}？',
+                [head, other, *label_wrong],
+                f'{asked}は、どれも「{head}」について{{書|か}}いてあります。「{other}」は、もう1つのまとまりの{{話|はなし}}です。',
+                'まとまりの{中|なか}の、どの{段落|だんらく}にも{当|あ}てはまる{言葉|ことば}を{選|えら}ぼう。1つの{段落|だんらく}にしか{書|か}いていないことは、{見出|みだ}しにならないよ。')
+            add(level, pid, 3, paragraphs, cut, 'whole', '{全体|ぜんたい}のまとめ',
+                '{全体|ぜんたい}として、{要|よう}するにどんな{文章|ぶんしょう}？',
+                whole,
+                f'「{head_a}」と「{head_b}」の{{両方|りょうほう}}が{{入|はい}}っているのは「{whole[0].rstrip("。")}」です。',
+                '2つのまとまりの{両方|りょうほう}が{入|はい}っているものを{選|えら}ぼう。{片方|かたほう}だけのものは、{全体|ぜんたい}のまとめにならないよ。')
+    by_passage = {}
+    for q in questions:
+        by_passage.setdefault(q['passage_id'], []).append(q)
+    assert all(len(v) == 3 for v in by_passage.values())
+    return rows, questions, metadata, menus
+
+
+DANRAKU_ROWS, DANRAKU_BANK, DANRAKU_META, DANRAKU_MENUS = danraku_content()
+CATALOG_ROWS += DANRAKU_ROWS
+
+
 if __name__ == '__main__' and len(_cm_sys.argv)>1:
     _cm_option=_cm_sys.argv[1]
     if _cm_option=='--integration-help':
@@ -3283,6 +3465,72 @@ KOTOBA_KENTEI_CSS = ('.cm-kt-grade{display:flex;align-items:center;gap:10px;flex
                      '.cm-kt-grade strong{font-size:22px}.cm-kt-state{margin-left:auto;font-weight:700;opacity:.7}')
 
 
+KOTOBA_DANRAKU_JS = r"""
+// ---- 意味段落（danraku）：段落に番号を付けた文章を、内容のまとまりで分ける ----
+function cmDrIs(q){return !!q&&q.kind==='danraku'}
+// 文章は段落ごとに記号ア・イ・ウ…（CSSで表示。読み上げや音読の文字には入れない）を付けて出す。
+// 切れ目の問題に答えたあと（答え合わせ・2問目・3問目）は、まとまりの境目に線を引く。
+function cmDrPassage(q){
+ const box=el('div',{class:'reading-passage cm-dr-passage'});
+ const shown=q.passage_order>1||(session&&session.phase==='feedback');
+ (q.paras||[]).forEach((text,i)=>{
+  const para=el('span',{class:'cm-dr-para',text});
+  if(shown&&i+1===q.cut)para.classList.add('cm-dr-cut');
+  box.append(para);
+ });
+ return box;
+}
+"""
+
+KOTOBA_DANRAKU_CSS = (
+    ".cm-dr-passage{counter-reset:cmdr;border:1px solid #d6cfc2;border-radius:12px}"
+    ".cm-dr-para{display:block;position:relative;margin:0 0 4px;padding-left:2.1em;counter-increment:cmdr}"
+    ".cm-dr-para::before{content:counter(cmdr,katakana);position:absolute;left:0;top:.2em;width:1.6em;height:1.6em;line-height:1.6em;border-radius:50%;"
+    "background:#2f6f5e;color:#fff;font-weight:700;font-size:.82em;text-align:center}"
+    ".cm-dr-para.cm-dr-cut{border-top:3px dashed #c2410c;margin-top:8px;padding-top:8px}.cm-dr-para.cm-dr-cut::before{top:calc(8px + .2em)}"
+)
+
+
+def _kotoba_danraku_frontend(frontend):
+    """「意味段落」の単元を加える（出題・記号つきの文章・記録・読み上げ）。問題はどれもふつうの選択肢。"""
+    setup = ("kinds.danraku='意味段落'; QUESTION_COUNTS.danraku=6;\n"
+             + 'bank.push(...' + json.dumps(DANRAKU_BANK, ensure_ascii=False) + ');\n'
+             + 'Object.assign(CM_QUESTION_META,' + json.dumps(DANRAKU_META, ensure_ascii=False) + ');\n'
+             + 'Object.assign(CM_MENU_META,' + json.dumps(DANRAKU_MENUS, ensure_ascii=False) + ');\n').replace('<', '\\u003c')
+    patches = [
+        # 単元名のふりがな（辞書にない「段落」に、ちがう読みが付かないように）。
+        ('function cmMedalKey()', "Object.assign(cmRubyWords,{'意味段落':'いみだんらく','段落':'だんらく'});\n" + setup + KOTOBA_DANRAKU_JS + 'function cmMedalKey()'),
+        # 文章は記号つきの段落で出す。同じ文章の2問目・3問目では、文章を読み上げ直さない（要約と同じ）。
+        ("else if(q.passage)addQuestionText('p',{class:'reading-passage'",
+         "else if(cmDrIs(q)){const drNode=cmDrPassage(q);p.append(drNode);speechTargets.push({node:drNode,speech:cmNaturalSpeech(q.passage,q),splitSentences:true})}"
+         "else if(q.passage)addQuestionText('p',{class:'reading-passage'"),
+        ("if(!q||q.kind!=='summary'||!session||session.index<1)return false;",
+         "if(!q||(q.kind!=='summary'&&q.kind!=='danraku')||!session||session.index<1)return false;"),
+        # 1回のチャレンジは、文章2つ×3問。文章の中の問題は、いつも順番どおりに出す（要約の組み立てを使う）。
+        ("function cmSmSessionIds(level,weak,review,count){", "function cmSmSessionIds(level,weak,review,count,kind='summary'){"),
+        ("for(const q of bank.filter(q=>q.kind==='summary'&&q.level===level&&!cmGraduation.isExcluded(q))){",
+         "for(const q of bank.filter(q=>q.kind===kind&&q.level===level&&!cmGraduation.isExcluded(q))){"),
+        ("k==='summary'?cmSmSessionIds(level,ids,m==='review',questionCount(k)):",
+         "k==='summary'?cmSmSessionIds(level,ids,m==='review',questionCount(k)):k==='danraku'?cmSmSessionIds(level,ids,m==='review',questionCount(k),'danraku'):"),
+        # 文章の下の絵は出さない。選択肢に、ほかの問題の言葉をまぜない。
+        ("const scene = q.kind==='logic'||q.kind==='summary' ? null :", "const scene = q.kind==='logic'||q.kind==='summary'||q.kind==='danraku' ? null :"),
+        ("if(q.kind==='reading'||q.kind==='logic'||q.kind==='summary'||!q.answer)return undefined;",
+         "if(q.kind==='reading'||q.kind==='logic'||q.kind==='summary'||q.kind==='danraku'||!q.answer)return undefined;"),
+        # 読む順番は、本文→質問（短文読解・要約と同じ）。
+        ("if(!['reading','summary'].includes(q.kind))return null;", "if(!['reading','summary','danraku'].includes(q.kind))return null;"),
+        # まだ問題のない級（中級・上級）は、級の選択に出さない。
+        ("select.append(el('option', {value:level, text:`${name}（全${totalQuestions}問）`}));",
+         "if(k==='danraku'&&!totalQuestions)continue;select.append(el('option', {value:level, text:`${name}（全${totalQuestions}問）`}));"),
+        # 文章がないと答えられないので、単元をまたぐ復習（復習-国語）には入れない。
+        ("q.kind!=='reading'&&q.kind!=='summary'&&!qs.includes(q)", "q.kind!=='reading'&&q.kind!=='summary'&&q.kind!=='danraku'&&!qs.includes(q)"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    assert '</style>' in frontend
+    return frontend.replace('</style>', KOTOBA_DANRAKU_CSS + '</style>', 1)
+
+
 def _kotoba_kentei_frontend(frontend):
     """ホームに「日本語検定チャレンジ」の入口と、級の一覧（準備中）を加える。"""
     patches = [
@@ -3699,6 +3947,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_model_reading_frontend(frontend)
     frontend = _kotoba_keep_session_frontend(frontend)
     frontend = _kotoba_parent_review_frontend(frontend)
+    frontend = _kotoba_danraku_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
@@ -3791,9 +4040,17 @@ for row in SUMMARY_ROWS:
         payload = row['payload']
         bank_id = payload['legacy_question_id']
         QUESTION_META[bank_id] = dict(payload, choices=SUMMARY_META[bank_id]['choices'], category_id='summary')
+SUPPLEMENT_IDS.update((r['content_version'], r['entry_id']) for r in DANRAKU_ROWS)
+for row in DANRAKU_ROWS:
+    if row['entry_type'] == 'question':
+        payload = row['payload']
+        bank_id = payload['legacy_question_id']
+        QUESTION_META[bank_id] = dict(payload, choices=DANRAKU_META[bank_id]['choices'], category_id='danraku')
 # 要約の問題を作り直すと問題IDが変わるので、教材台帳を出し直すよう、中身から版の印を作る。
 SUPPLEMENT_RELEASE = 'exam-wago-2-kanji-1-summary-' + hashlib.sha256(
     '\n'.join(sorted(r['entry_id'] for r in SUMMARY_ROWS)).encode()).hexdigest()[:12]
+# 意味段落の教材（問題・メニューの is_active）を変えたときも、教材台帳を出し直す。
+SUPPLEMENT_RELEASE += '-danraku-' + hashlib.sha256(json.dumps(DANRAKU_ROWS, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
 CORE_CATALOG_ROWS = [r for r in CATALOG_ROWS if (r['content_version'],r['entry_id']) not in SUPPLEMENT_IDS]
 OPPOSITE_CATALOG_ROWS = [r for r in CATALOG_ROWS if r['content_version'] == OPPOSITE_CONTENT_VERSION]
 PREVIOUS_OPPOSITE_CATALOG_ROWS = [r for r in CATALOG_ROWS if r['content_version'] == PREVIOUS_OPPOSITE_VERSION]
@@ -4040,6 +4297,7 @@ def catalog_ready(url,key,version,launch_url):
                          for v in (version, OPPOSITE_CONTENT_VERSION)]
             releases.append((CONTENT_VERSION, KANJI_ROWS))
             releases.append((CONTENT_VERSION, SUMMARY_ROWS))
+            releases.append((CONTENT_VERSION, DANRAKU_ROWS))
             for release_version, release_rows in releases:
                 ordered=sorted(release_rows,key=lambda r:{'menu':0,'skill':1,'question':2}[r['entry_type']])
                 markers=[ordered[0]['entry_id'],ordered[-1]['entry_id']]
