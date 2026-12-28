@@ -1258,24 +1258,27 @@ def _kotoba_text_fix_frontend(frontend):
 #   ・速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
 #     みまもりの「適当」と同じ物差し。境目は Supabase の chokomana-haste（cm_haste_limits_v1）が返す。記録が少ない単元では出さない。
 #   ・純粋な暗記の単元（Supabase の表 cm_haste_memory_menus）では、速くて正解の回答は対象にしない（速くてまちがいは対象）。
+#   ・類題を作れる単元（いまは そろばんの計算チャレンジ）では、速くて正解の回答は類題1問で確かめ、まちがえたときだけ「適当」にする。
 #   ・注意は、正誤や解説の読み上げが終わって静かになってから出す。アプリの記録・採点・読み上げの処理は変えない。
 #   ・同じ回に2回以上あったら、その回のメダルの色が1段階下がる（データベースの chokomana_medal_before_insert_v2）。
 #   ・このブロック（CM_HASTE_JS と cm_haste_config）は全アプリで同じ内容。アプリごとに違うのは CM_HASTE_APP と CM_HASTE_HOOKS だけ。
 CM_HASTE_APP = 'kotoba'
-CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v3
+CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v4
    速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
    境目は Supabase の chokomana-haste（cm_haste_limits_v1）から受け取る。まだ記録が少なく境目がない単元では何も出さない。
    ただし純粋な暗記の単元（保存先の表 cm_haste_memory_menus）では、速くて正解の回答は対象にしない（速くてまちがいは対象）。
-   速すぎる回答は、その時点で「適当に答えた」として扱う（本人への確かめはしない）。注意を画面と音声で出し、記録は chokomana-haste に残す。
+   類題を作れる単元（アプリが window.cmHasteCheckMaker を用意している。いまは そろばんの計算チャレンジ）では、速くて正解の回答は
+   すぐ「適当」にせず、同じ級の類題を1問出して確かめる。正解なら何も記録しない（その回の同じ単元は以後たずねない）。まちがえたら「適当」にする。
+   それ以外の速すぎる回答は、その時点で「適当に答えた」として扱う（本人への確かめはしない）。注意を画面と音声で出し、記録は chokomana-haste に残す。
    同じ回に2回以上あったら、データベース側でその回のメダルの色が1段階下がる。
    各アプリは、記録の共通処理（cmTrackUnitTime）から cmHaste.event(event, owner) を呼ぶ。結果画面のメダルの色は cmHaste.lower(回のID, 色) を通す。
    回答の記録・採点・読み上げの処理そのものは変えない。注意は、アプリの読み上げ（正誤や解説）が終わって静かになってから出す。
    それまでと、注意を出している間は、画面の操作だけを受け付けない（最長30秒で必ず注意を出し、ボタンは必ず使えるようになる）。 */
 (()=>{
  if(window.cmHaste)return;
- const api=window.cmHaste={event(){},response(){},configure(){},lower(a,g){return g},active:false};
+ const api=window.cmHaste={event(){},response(){},configure(){},lower(a,g){return g},active:false,get busy(){return !!open}};
  let cfg=null,profile=null,limits=null,limitsAt=0,loading=null;
- const sessions=new Map(),units=new Map(),seen=new Set();
+ const sessions=new Map(),units=new Map(),seen=new Set(),snaps=new Map(),shown=new Map(),passed=new Set(),blocks=[];
  let open=null,waiting=[];
  const synth=window.speechSynthesis||null;
  let lastRate=1,lastVolume=1;
@@ -1334,6 +1337,18 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    return to;
   }catch(e){return grade}
  };
+ // 「適当」として記録する（その回の何回目かを返す）。
+ function flag(row){
+  const n=bump(row.attempt_id);
+  call({action:'warn',...row});
+  return n;
+ }
+ function blockedSince(t0){
+  if(!t0)return 0;
+  let sum=0;const now=Date.now();
+  for(const b of blocks){const s=Math.max(b.s,t0),e=Math.min(b.e||now,now);if(e>s)sum+=e-s}
+  return sum;
+ }
  function bump(attempt){
   let n=0;
   try{n=parseInt(sessionStorage.getItem(countKey(attempt))||'0',10)||0}catch(e){}
@@ -1348,7 +1363,14 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    learner(event.profile_id);
    const p=event.payload||{},type=event.event_type;
    if(type==='session_started'){if(event.attempt_id){sessions.set(event.attempt_id,p.menu_id??null);if(sessions.size>20)sessions.delete(sessions.keys().next().value)}loadLimits(false);return}
-   if(type==='item_presented'){if(event.occurrence_id&&p.unit_menu_id){units.set(event.occurrence_id,p.unit_menu_id);if(units.size>200)units.delete(units.keys().next().value)}return}
+   if(type==='item_presented'){
+    if(event.occurrence_id){
+     shown.set(event.occurrence_id,Date.now());if(shown.size>200)shown.delete(shown.keys().next().value);
+     if(p.unit_menu_id){units.set(event.occurrence_id,p.unit_menu_id);if(units.size>200)units.delete(units.keys().next().value)}
+     if(p.question_snapshot&&typeof p.question_snapshot==='object'){snaps.set(event.occurrence_id,p.question_snapshot);if(snaps.size>50)snaps.delete(snaps.keys().next().value)}
+    }
+    return;
+   }
    if(type!=='response_submitted'||p.response_index!==1)return;
    if(p.response_status!=null&&p.response_status!=='answered')return;
    const menu=units.get(event.occurrence_id)??(sessions.has(event.attempt_id)?sessions.get(event.attempt_id):owner&&owner.unitClock?owner.unitClock.menu:null);
@@ -1361,7 +1383,8 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    if(!r)return false;
    learner(r.profile_id);
    if(!cfg||!profile||!r.attempt_id||!r.occurrence_id)return false;
-   const ms=Number(r.ms);
+   // 注意や確かめを出していた時間は、この問題を考えた時間に入れない。
+   const ms=Number(r.ms)-blockedSince(shown.get(r.occurrence_id));
    if(!Number.isFinite(ms)||ms<=0)return false;
    const key=r.attempt_id+'|'+r.occurrence_id;
    if(seen.has(key))return false;
@@ -1372,10 +1395,17 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    if(limit===null||ms>=limit)return false;
    // 純粋な暗記の単元（保存先の cm_haste_memory_menus）では、速くて正解の回答は「覚えていて速い」と見て対象にしない。
    if(r.correct===true&&memorized(r.menu_id))return false;
-   const n=bump(String(r.attempt_id));
-   const row={attempt_id:String(r.attempt_id),occurrence_id:String(r.occurrence_id),question_id:r.question_id!=null?String(r.question_id):null,menu_id:r.menu_id!=null?String(r.menu_id):null};
-   call({action:'warn',...row,latency_ms:Math.round(ms),limit_ms:limit,is_correct:typeof r.correct==='boolean'?r.correct:null});
-   show(n,row);
+   const row={attempt_id:String(r.attempt_id),occurrence_id:String(r.occurrence_id),question_id:r.question_id!=null?String(r.question_id):null,menu_id:r.menu_id!=null?String(r.menu_id):null,
+    latency_ms:Math.round(ms),limit_ms:limit,is_correct:typeof r.correct==='boolean'?r.correct:null};
+   // 速くて正解：類題を作れる単元では、類題1問で確かめてから決める。
+   if(r.correct===true){
+    const trust=row.attempt_id+'|'+row.menu_id;
+    if(passed.has(trust))return false;
+    let problem=null;
+    try{if(typeof window.cmHasteCheckMaker==='function')problem=window.cmHasteCheckMaker(row.menu_id,snaps.get(r.occurrence_id)||null)}catch(e){}
+    if(problem&&typeof problem.text==='string'&&problem.text&&Number.isFinite(Number(problem.answer))){show({kind:'check',row,trust,problem:{text:problem.text,answer:Number(problem.answer)}});return true}
+   }
+   show({kind:'warn',row,n:flag(row)});
    return true;
   }catch(e){return false}
  };
@@ -1426,6 +1456,14 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   +'#cmHasteBtns{display:flex;gap:10px;margin-top:10px}'
   +'#cmHasteBtns button{flex:1;min-height:56px;border-radius:12px;border:2px solid #315f86;background:#fff;color:#1f4263;font-size:17px;font-weight:700;line-height:1.9;cursor:pointer;font-family:inherit}'
   +'#cmHasteBtns button:disabled{opacity:.45;cursor:default}'
+  +'#cmHasteProblem{margin:10px 0 6px;font-size:30px;font-weight:800;line-height:1.5;color:#1f2a36;overflow-wrap:anywhere;word-break:normal}'
+  +'#cmHasteAnswer{margin:0 auto 8px;min-height:50px;max-width:260px;border:2px solid #315f86;border-radius:12px;background:#fff;font-size:28px;font-weight:800;line-height:46px;color:#1f2a36}'
+  +'#cmHasteAnswer:empty::before{content:"?";color:#b3bac2}'
+  +'#cmHasteKeys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:300px;margin:0 auto}'
+  +'#cmHasteKeys button{min-height:48px;border-radius:10px;border:0;background:#eee8dc;color:#24231f;font-size:21px;font-weight:800;line-height:1.7;cursor:pointer;font-family:inherit;touch-action:manipulation}'
+  +'#cmHasteKeys button.cm-haste-go{background:#315f86;color:#fff;font-size:17px}'
+  +'#cmHasteKeys button.cm-haste-del{font-size:15px}'
+  +'#cmHasteCard p.cm-haste-good{color:#1d6b3a;font-size:20px}'
   +'#cmHasteWait{margin-top:6px;font-size:13px!important;font-weight:500!important;color:#6a7480;line-height:1.9!important}';
  function place(box){
   let top=0,height=window.innerHeight||640;
@@ -1440,13 +1478,14 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   }catch(e){}
   box.style.top=top+'px';box.style.height=height+'px';
  }
- function show(n,row){
-  if(open){waiting.push([n,row]);return}
+ function show(job){
+  if(open){waiting.push(job);return}
   if(!document.getElementById('cmHasteCss')){const st=document.createElement('style');st.id='cmHasteCss';st.textContent=CSS;document.head.appendChild(st)}
-  // まず操作だけを止める（見た目は変えない）。アプリの読み上げが終わって静かになったら注意を出す。
+  // まず操作だけを止める（見た目は変えない）。アプリの読み上げが終わって静かになったら出す。
   const back=document.createElement('div');back.id='cmHasteBack';
   document.body.append(back);
-  const state=open={row,back,box:null,timer:null,done:false,guard:null,at:0,ready:false,since:Date.now(),quiet:0,keys:null};
+  const state=open={job,row:job.row,back,box:null,timer:null,done:false,guard:null,at:0,ready:false,since:Date.now(),quiet:0,keys:null,block:{s:Date.now(),e:0}};
+  blocks.push(state.block);if(blocks.length>40)blocks.shift();
   const stop=e=>{e.stopPropagation()};
   ['click','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend'].forEach(t=>back.addEventListener(t,stop));
   state.keys=e=>{if(state.box&&state.box.contains(e.target))return;if(e.key==='Tab')return;e.stopPropagation();e.preventDefault()};
@@ -1455,51 +1494,99 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    if(open!==state){clearInterval(state.timer);return}
    const now=Date.now();
    if(sounding())state.quiet=0;else if(!state.quiet)state.quiet=now;
-   if((state.quiet&&now-state.quiet>=1200&&now-state.since>=600)||now-state.since>=30000){clearInterval(state.timer);dialog(state,n)}
+   if((state.quiet&&now-state.quiet>=1200&&now-state.since>=600)||now-state.since>=30000){clearInterval(state.timer);if(job.kind==='check')check(state);else dialog(state,job.n,false)}
   },150);
  }
- function dialog(state,n){
-  const lines=n>=2?[n===2?LINE_MEDAL:LINE_AGAIN,LINES_FIRST[1],LINES_FIRST[2],LINES_FIRST[3]]:LINES_FIRST.slice(1);
+ function card(state,titleHtml){
+  if(state.box)state.box.remove();
+  clearInterval(state.timer);clearTimeout(state.guard);
   const box=state.box=document.createElement('div');box.id='cmHasteBox';
-  const card=document.createElement('div');card.id='cmHasteCard';card.setAttribute('role','alertdialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-labelledby','cmHasteTitle');
-  const h=document.createElement('h2');h.id='cmHasteTitle';h.innerHTML=LINES_FIRST[0][0];card.appendChild(h);
-  const parts=[[h,LINES_FIRST[0][1]]];
-  lines.forEach(l=>{const p=document.createElement('p');p.innerHTML=l[0];if(l===LINE_MEDAL)p.className='cm-haste-medal';card.appendChild(p);parts.push([p,l[1]])});
-  const ask=document.createElement('p');ask.className='cm-haste-ask';ask.innerHTML=LINE_ASK[0];card.appendChild(ask);parts.push([ask,LINE_ASK[1]]);
-  const btns=document.createElement('div');btns.id='cmHasteBtns';
-  const mk=(html,value)=>{const b=document.createElement('button');b.type='button';b.innerHTML=html;b.disabled=true;b.onclick=()=>close(value);btns.appendChild(b);return b};
-  const b1=mk(R('分','わ')+'かりました','ok'),b2=b1;
-  card.appendChild(btns);
-  const wait=document.createElement('p');wait.id='cmHasteWait';wait.innerHTML=R('最後','さいご')+'まで '+R('聞','き')+'いてから '+R('押','お')+'してね。';card.appendChild(wait);
-  box.appendChild(card);state.back.classList.add('cm-haste-on');document.body.append(box);
+  const el=document.createElement('div');el.id='cmHasteCard';el.setAttribute('role','alertdialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-labelledby','cmHasteTitle');
+  const h=document.createElement('h2');h.id='cmHasteTitle';h.innerHTML=titleHtml;el.appendChild(h);
+  box.appendChild(el);state.back.classList.add('cm-haste-on');document.body.append(box);
   place(box);
-  state.at=Date.now();
+  state.at=Date.now();state.ready=false;
   state.timer=setInterval(()=>place(box),300);
-  // 最後まで読み終えたら（読み上げが使えないときも4秒たったら）ボタンを使えるようにする。
-  const ready=()=>{if(open!==state||state.ready)return;const left=4000-(Date.now()-state.at);if(left>0){clearTimeout(state.guard);state.guard=setTimeout(ready,left);return}state.ready=true;clearTimeout(state.guard);parts.forEach(([el])=>el.classList.remove('cm-haste-now'));b1.disabled=b2.disabled=false;wait.hidden=true;try{b1.focus({preventScroll:true})}catch(e){}};
-  // 読み上げ（文ごとに、読んでいる箇所を強調する）。
+  return {el,h};
+ }
+ // 文ごとに読み上げ、読んでいる箇所を強調する。最後の文が終わったら done を呼ぶ。
+ function say(state,parts,done){
   let spoke=false;
   if(synth&&typeof SpeechSynthesisUtterance!=='undefined'){
    try{
     parts.forEach(([el,text],i)=>{
      const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=Math.min(1.3,Math.max(.7,lastRate||1));u.volume=Math.min(1,Math.max(.3,lastVolume||1));u.cmHaste=true;
      u.onstart=()=>{if(open!==state)return;parts.forEach(([x])=>x.classList.remove('cm-haste-now'));el.classList.add('cm-haste-now')};
-     if(i===parts.length-1){u.onend=ready;u.onerror=ready}
+     if(i===parts.length-1){u.onend=done;u.onerror=done}
      synth.speak(u);
     });
     spoke=true;
    }catch(e){}
   }
+  return spoke;
+ }
+ // 確かめ（類題1問）。正解なら何も記録せずに閉じる。まちがえたら「適当」として記録し、注意を出す。
+ function check(state){
+  const job=state.job,{el,h}=card(state,R('確','たし')+'かめ '+R('問題','もんだい'));
+  const l1=['とても '+R('速','はや')+'く '+R('正解','せいかい')+'しました。','とても速く正解しました。'];
+  const l2=[R('本当','ほんとう')+'に '+R('分','わ')+'かっているか、もう 1'+R('問','もん')+' '+R('確','たし')+'かめます。','本当に分かっているか、もう1問確かめます。'];
+  const parts=[];
+  [l1,l2].forEach(l=>{const p=document.createElement('p');p.innerHTML=l[0];el.appendChild(p);parts.push([p,l[1]])});
+  const prob=document.createElement('div');prob.id='cmHasteProblem';prob.textContent=job.problem.text;el.appendChild(prob);
+  const ans=document.createElement('div');ans.id='cmHasteAnswer';ans.setAttribute('aria-live','polite');el.appendChild(ans);
+  const keys=document.createElement('div');keys.id='cmHasteKeys';
+  let value='',locked=false;
+  const press=k=>{
+   if(open!==state||locked)return;
+   if(k==='del')value=value.slice(0,-1);
+   else if(k==='go'){
+    if(!value)return;
+    locked=true;
+    if(Number(value)===job.problem.answer){
+     passed.add(job.trust);if(passed.size>100)passed.delete(passed.values().next().value);
+     keys.remove();
+     const g=document.createElement('p');g.className='cm-haste-good';g.innerHTML=R('正解','せいかい')+'です。よく '+R('考','かんが')+'えて '+R('解','と')+'けています。';el.appendChild(g);
+     let closed=false;const fin=()=>{if(closed)return;closed=true;close()};
+     const spoke=say(state,[[g,'正解です。よく考えて解けています。']],()=>setTimeout(fin,500));
+     state.guard=setTimeout(fin,spoke?6000:1800);
+    }else{
+     dialog(state,flag(job.row),true);
+    }
+    return;
+   }else if(value.length<9)value=(value==='0'?'':value)+k;
+   ans.textContent=value;
+  };
+  const mk=(label,k,cls)=>{const b=document.createElement('button');b.type='button';b.innerHTML=label;if(cls)b.className=cls;b.onclick=()=>press(k);keys.appendChild(b)};
+  ['7','8','9','4','5','6','1','2','3'].forEach(d=>mk(d,d));
+  mk('1つ '+R('消','け')+'す','del','cm-haste-del');mk('0','0');mk(R('答','こた')+'える','go','cm-haste-go');
+  el.appendChild(keys);
+  say(state,parts,()=>{if(open===state)parts.forEach(([x])=>x.classList.remove('cm-haste-now'))});
+ }
+ function dialog(state,n,failed){
+  const {el,h}=card(state,failed?R('確','たし')+'かめ '+R('問題','もんだい')+'を まちがえました。':LINES_FIRST[0][0]);
+  const lines=(n>=2?[n===2?LINE_MEDAL:LINE_AGAIN]:[]).concat(failed?[LINES_FIRST[2],LINES_FIRST[3]]:[LINES_FIRST[1],LINES_FIRST[2],LINES_FIRST[3]]);
+  const parts=[[h,failed?'確かめ問題をまちがえました。':LINES_FIRST[0][1]]];
+  lines.forEach(l=>{const p=document.createElement('p');p.innerHTML=l[0];if(l===LINE_MEDAL)p.className='cm-haste-medal';el.appendChild(p);parts.push([p,l[1]])});
+  const ask=document.createElement('p');ask.className='cm-haste-ask';ask.innerHTML=LINE_ASK[0];el.appendChild(ask);parts.push([ask,LINE_ASK[1]]);
+  const btns=document.createElement('div');btns.id='cmHasteBtns';
+  const b1=document.createElement('button');b1.type='button';b1.innerHTML=R('分','わ')+'かりました';b1.disabled=true;b1.onclick=()=>close();btns.appendChild(b1);
+  el.appendChild(btns);
+  const wait=document.createElement('p');wait.id='cmHasteWait';wait.innerHTML=R('最後','さいご')+'まで '+R('聞','き')+'いてから '+R('押','お')+'してね。';el.appendChild(wait);
+  place(state.box);
+  // 最後まで読み終えたら（読み上げが使えないときも4秒たったら）ボタンを使えるようにする。
+  const ready=()=>{if(open!==state||state.ready)return;const left=4000-(Date.now()-state.at);if(left>0){clearTimeout(state.guard);state.guard=setTimeout(ready,left);return}state.ready=true;clearTimeout(state.guard);parts.forEach(([x])=>x.classList.remove('cm-haste-now'));b1.disabled=false;wait.hidden=true;try{b1.focus({preventScroll:true})}catch(e){}};
+  const spoke=say(state,parts,ready);
   if(!state.ready)state.guard=setTimeout(ready,spoke?22000:4000);
  }
- function close(value){
+ function close(){
   const state=open;if(!state||state.done)return;state.done=true;
   clearInterval(state.timer);clearTimeout(state.guard);
   removeEventListener('keydown',state.keys,true);
   state.back.remove();if(state.box)state.box.remove();
+  state.block.e=Date.now();
   open=null;
   const next=waiting.shift();
-  if(next)show(next[0],next[1]);
+  if(next)show(next);
  }
 })();"""
 CM_HASTE_HOOKS = (
