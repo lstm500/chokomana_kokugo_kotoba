@@ -1811,13 +1811,13 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   if(next)show(next);
  }
  // ── 金メダルを賭けた回（2026-12-28）──
- // やり切ったときのメダル画面で、もらえた枚数だけメダルを並べる。枚数は保存先（chokomana-haste の bet）が決める。
+ // やり切ったときのメダル画面で、もらえた枚数だけメダルを並べる。賭けた回かどうかは保存先（chokomana-haste の bet）に聞く。枚数は、金なら3枚、銀・銅・白は2枚。
  // 各アプリは、メダルの印（アイコン）を描いたあとに毎回 cmHaste.medals(回のID, 印の要素) を呼ぶ。賭けていない回・読めないときは何も変えない。
  const betCount=new Map(),betAsking=new Map();
  const planKey=a=>'cm_bet_plan:'+a;
  function betPlan(a){try{return sessionStorage.getItem(planKey(a))}catch(e){return null}}
  const BET_CSS='.cm-bet-row{display:flex;justify-content:center;align-items:center;gap:14px;margin:0 auto 8px}.cm-bet-row>*{margin:0!important;flex:none}'
-  +'.cm-bet-twin{animation:cmBetPop .55s cubic-bezier(.2,1.5,.5,1)}@keyframes cmBetPop{from{transform:scale(0) rotate(-90deg)}to{transform:none}}'
+  +'.cm-bet-row.cm-bet-many{gap:8px}.cm-bet-many>*{zoom:.8}.cm-bet-twin{animation:cmBetPop .55s cubic-bezier(.2,1.5,.5,1)}@keyframes cmBetPop{from{transform:scale(0) rotate(-90deg)}to{transform:none}}'
   +'.cm-bet-line{flex-basis:100%;text-align:center;margin:0 0 8px!important;font-size:17px!important;font-weight:800;line-height:2!important;color:#8a5a00}.cm-bet-line rt{font-size:.5em;font-weight:600}.cm-result-medal .cm-bet-row{margin:0}.cm-result-medal .cm-bet-line{order:9;margin:0!important}'
   +'@media(prefers-reduced-motion:reduce){.cm-bet-twin{animation:none}}';
  function clearTwins(icon){
@@ -1826,11 +1826,12 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   if(row.nextElementSibling&&row.nextElementSibling.classList.contains('cm-bet-line'))row.nextElementSibling.remove();
   row.before(icon);row.remove();
  }
- function drawTwins(icon,n){
+ function drawTwins(icon){
+  const n=icon.classList.contains('gold')||icon.classList.contains('neba')?3:2;
   const again=icon.dataset.cmBetDrawn===icon.dataset.cmBet;
   clearTwins(icon);
   if(!document.getElementById('cmBetCss')){const st=document.createElement('style');st.id='cmBetCss';st.textContent=BET_CSS;document.head.appendChild(st)}
-  const row=document.createElement('div');row.className='cm-bet-row';
+  const row=document.createElement('div');row.className='cm-bet-row'+(n>2?' cm-bet-many':'');
   icon.before(row);row.append(icon);
   for(let i=1;i<n;i++){
    const twin=icon.cloneNode(true);twin.removeAttribute('id');twin.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
@@ -1849,7 +1850,7 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    const id=attempt?String(attempt):'';
    icon.dataset.cmBet=id;
    if(!id){clearTwins(icon);return}
-   if(betCount.has(id)){const n=betCount.get(id);if(n>1)drawTwins(icon,n);else clearTwins(icon);return}
+   if(betCount.has(id)){const n=betCount.get(id);if(n>1)drawTwins(icon);else clearTwins(icon);return}
    clearTwins(icon);
    if(!cfg||!profile)return;
    const known=plan!==undefined?(plan||'none'):betPlan(id);
@@ -1858,7 +1859,7 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
     const ask=()=>call({action:'bet',attempt_id:id,plan_item_id:known||null});
     betAsking.set(id,ask().then(j=>j&&j.medals?j:new Promise(r=>setTimeout(r,2500)).then(ask)).then(j=>{if(j&&j.medals)betCount.set(id,j.medals)}).finally(()=>betAsking.delete(id)));
    }
-   betAsking.get(id).then(()=>{if(icon.dataset.cmBet===id&&icon.isConnected&&betCount.get(id)>1)drawTwins(icon,betCount.get(id))});
+   betAsking.get(id).then(()=>{if(icon.dataset.cmBet===id&&icon.isConnected&&betCount.get(id)>1)drawTwins(icon)});
   }catch(e){}
  };
 })();"""
