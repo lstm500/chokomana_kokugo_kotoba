@@ -460,6 +460,33 @@ SM_PASSAGES = {
 }
 
 
+# 「どれでもない」が正解の回に出す選択肢（2026-12-28）。まちがいの選択肢には「本文に書いてあるが中心ではない」ものがあり、
+# 正解を抜いてそれを出すと「どれでもない」が正解と言いきれない。そこで、正解を抜く回には「本文とはっきりちがう」選択肢だけを3つ出す。
+# (文章ID, 何問目): (もとの選択肢のうち本文とはっきりちがうものの位置, 足す選択肢＝どれも本文とはっきりちがう)。ふつうの回は、全部のまちがいから2つ選ぶ。
+SM_NONE_FALSE = {
+    ('b06', 1): ([1], ['{太郎|たろう}{君|くん}が、{傘|かさ}を{忘|わす}れて、ぬれて{帰|かえ}った。', '{友達|ともだち}が、{黄色|きいろ}い{長靴|ながぐつ}を{履|は}いて{学校|がっこう}へ{行|い}った。']),
+    ('b06', 2): ([1, 3], ['{雨|あめ}の{日|ひ}、{太郎|たろう}{君|くん}が、{傘|かさ}のない{友達|ともだち}に{気|き}づかないまま、{一人|ひとり}で{帰|かえ}ったお{話|はなし}。']),
+    ('b07', 1): ([1, 3], ['さくらさんが、キリンにえさをあげて{大喜|おおよろこ}びした。']),
+    ('b07', 2): ([1, 3], ['{家族|かぞく}で{動物園|どうぶつえん}へ{行|い}ったさくらさんが、ゾウの{背中|せなか}に{乗|の}る{体験|たいけん}をして、{大喜|おおよろこ}びしたお{話|はなし}。']),
+    ('b08', 1): ([1], ['ひろとくんが、お{父|とう}さんと{新幹線|しんかんせん}に{乗|の}った。', 'ひろとくんが{手|て}を{振|ふ}ったが、{運転士|うんてんし}さんは{気|き}づかなかった。']),
+    ('b08', 2): ([1, 2, 3], []),
+    ('m01', 1): ([2], ['お{父|とう}さんが、{毎朝|まいあさ}アサガオに{水|みず}をあげた。', '{花子|はなこ}さんが、{水|みず}をあげるのを{忘|わす}れてアサガオをからした。']),
+    ('m01', 2): ([2, 3], ['お{父|とう}さんが{毎朝|まいあさ}{水|みず}をあげ{続|つづ}けたアサガオに{花|はな}が{咲|さ}いて、{花子|はなこ}さんがうれしくなったお{話|はなし}。']),
+    ('m02', 1): ([1, 3], ['{健太|けんた}{君|くん}が、{公園|こうえん}でボールを{見|み}つけて{家|いえ}に{持|も}ち{帰|かえ}った。']),
+    ('m02', 2): ([1, 2], ['{弟|おとうと}と{公園|こうえん}で{遊|あそ}んだ{健太|けんた}{君|くん}が、ボールを{家|いえ}に{忘|わす}れてきたことに{気|き}づき、すぐに{取|と}りに{帰|かえ}ったお{話|はなし}。']),
+    ('m03', 1): ([1], ['ゆうきさんが、{線路|せんろ}に{落|お}ちた{枝|えだ}を{取|と}り{除|のぞ}いた。', '{先生|せんせい}が、{遅|おく}れてきたゆうきさんを{叱|しか}った。']),
+    ('m03', 2): ([1, 2], ['{強|つよ}い{風|かぜ}で{電車|でんしゃ}が{遅|おく}れたが、ゆうきさんは{早|はや}く{家|いえ}を{出|で}たので、{学校|がっこう}に{遅|おく}れなかったお{話|はなし}。']),
+    ('m04', 1): ([1], ['みなとさんが、お{店|みせ}でカブトムシを{買|か}ってもらった。', 'みなとさんが、{育|そだ}てていたカブトムシの{幼虫|ようちゅう}をからしてしまった。']),
+    ('m04', 2): ([1, 3], ['みなとさんが、{何|なに}も{調|しら}べないで{育|そだ}て{始|はじ}めたが、カブトムシの{幼虫|ようちゅう}が{立派|りっぱ}に{育|そだ}ったお{話|はなし}。']),
+    ('m05', 1): ([1, 3], ['あかりさんのチームが、リレーで{最後|さいご}にゴールした。']),
+    ('m05', 2): ([1, 2, 3], []),
+    ('a01', 1): ([2], ['みんなが{使|つか}う{場所|ばしょ}について、{自分|じぶん}が{楽|たの}しければそれでよいと{言|い}っている。', '{公園|こうえん}での{遊|あそ}び{方|かた}について、{遊|あそ}ぶ{時間|じかん}を{短|みじか}くするべきだと{言|い}っている。']),
+    ('a02', 1): ([1], ['{失敗|しっぱい}について、うまくいく{人|ひと}は{一度|いちど}も{失敗|しっぱい}をしないと{言|い}っている。', '{挑戦|ちょうせん}について、{失敗|しっぱい}しそうなことはやめたほうがよいと{言|い}っている。']),
+    ('a03', 1): ([3], ['{動物|どうぶつ}の{体|からだ}について、どの{動物|どうぶつ}も{同|おな}じつくりをしていると{言|い}っている。', '{動物|どうぶつ}のすむ{場所|ばしょ}について、どの{動物|どうぶつ}も{暖|あたた}かい{場所|ばしょ}にすんでいると{言|い}っている。']),
+    ('a04', 1): ([1, 2, 3], []),
+}
+
+
 def summary_content():
     version = CONTENT_VERSION_SM
     kind = 'summary'
@@ -508,6 +535,7 @@ def summary_content():
         if segs is not None:
             question['segs'] = [[_sm_rb(t), s] for t, s in segs]
         questions.append(question)
+        assert all(value in question['options'] and value != question['answer'] for value in question.get('nf', [])), bank_id
         snapshot = {k: question[k] for k in ('word', 'prompt', 'options', 'answer', 'explanation', 'hint', 'passage')}
         content_hash = digest(json.dumps(question, ensure_ascii=False, sort_keys=True))
         question_id = f'{bank_id}:{content_hash[:16]}'
@@ -522,7 +550,8 @@ def summary_content():
                  correct_answer_spec={'choice_id': choices[question['answer']], 'assessment': 'exact_choice'},
                  choice_ids=list(choices.values()), choice_count=len(choices), target_expression=_sm_plain(step['word']),
                  content_snapshot=snapshot, is_generated=False, generator_id=None, generator_version=None,
-                 instance_parameters=None, is_active=True))
+                 instance_parameters=None, is_active=True,
+                 **({'none_choice_ids': [choices[value] for value in question['nf']]} if question.get('nf') else {})))
         if step['ui'] == 'retell':
             retell[bank_id] = dict(passage=_sm_plain(passage_text), points=step['points'], model=_sm_plain(step['model']))
 
@@ -548,6 +577,14 @@ def summary_content():
             hint='{消|け}してみて、{残|のこ}った{文|ぶん}を{読|よ}んでみよう。「だれが」と「どうした」は{消|け}さないでね。'),
             [final, *SM_TRIM_OUTCOMES], final, dict(marks=[[subj, 'subj'], [pred, 'pred']], keep=keep, opt=[], final=_sm_rb(final)))
 
+    def choice_options(pid, order, step):
+        # 4択：もとの選択肢に「本文とはっきりちがう」選択肢を足す。nf＝正解を抜く回（どれでもないが正解）に出してよい選択肢。
+        keep, more = SM_NONE_FALSE[(pid, order)]
+        options = list(step['options']) + list(more)
+        nf = [step['options'][i] for i in keep] + list(more)
+        assert 0 not in keep and len(nf) >= 3 and len(set(options)) == len(options), (pid, order)
+        return options, dict(nf=[_sm_rb(o) for o in nf])
+
     def add_sentence_trim(level, pid, order, text, segs, sentences, step):
         # 文ごとに消す：keep＝残す文、opt＝残しても消してもよい文、それ以外＝消してよい文。
         final = ''.join(sentences[i] for i in step['keep'])
@@ -564,7 +601,8 @@ def summary_content():
             elif step['ui'] == 'trim':
                 add_sentence_trim('beginner', pid, order, text, segs, sentences, step)
             else:
-                add('beginner', pid, order, text, None, step, step['options'], step['options'][0], {})
+                options, extra = choice_options(pid, order, step)
+                add('beginner', pid, order, text, None, step, options, options[0], extra)
 
     # 中級・上級
     for level, passages in SM_PASSAGES.items():
@@ -590,7 +628,8 @@ def summary_content():
                 elif ui == 'retell':
                     add(level, pid, order, text, None, step, list(SM_RETELL_OUTCOMES), SM_RETELL_OUTCOMES[0], dict(model=_sm_rb(step['model'])))
                 else:
-                    add(level, pid, order, text, None, step, step['options'], step['options'][0], {})
+                    options, extra = choice_options(pid, order, step)
+                    add(level, pid, order, text, None, step, options, options[0], extra)
     by_passage = {}
     for q in questions:
         by_passage.setdefault(q['passage_id'], []).append(q)
@@ -949,6 +988,41 @@ DR_PASSAGES = {'beginner': [
       'カナは、{雨|あめ}なので{家|いえ}の{中|なか}で{遊|あそ}んだ。'],
      'place', '{玄関|げんかん}から{外|そと}へ、{場所|ばしょ}が{変|か}わりました。'),
 ]}
+# 「どれでもない」が正解の回に出す選択肢（2026-12-28。考え方は要約の SM_NONE_FALSE と同じ）。
+# 文章ID: (見出しのまちがい＝書いていないこと, 全体のまとめのまちがい2つ＝内容がちがう)。
+# 見出しの問題は「もう1つのまとまりの見出し・書いていないこと2つ」、まとめの問題は「内容がちがうもの3つ」を、正解を抜く回に出す。
+DR_NONE_FALSE = {
+    'b01': ('{夜|よる}の{駅|えき}の{様子|ようす}', ['{駅|えき}は、{朝|あさ}は{静|しず}かで、{昼|ひる}は{人|ひと}でいっぱいだ。', '{駅|えき}には、{朝|あさ}も{昼|ひる}も{人|ひと}がいない。']),
+    'b02': ('ウサギの{小屋|こや}の{作|つく}り{方|かた}', ['{学校|がっこう}のウサギは、だれも{世話|せわ}をしていない。', '{学校|がっこう}にはウサギがいて、{当番|とうばん}の{子|こ}が{毎日|まいにち}{散歩|さんぽ}をさせている。']),
+    'b03': ('{遠足|えんそく}の{帰|かえ}り{道|みち}のこと', ['{遠足|えんそく}の{準備|じゅんび}をしなかったので、{遠足|えんそく}に{行|い}けなかった。', '{遠足|えんそく}の{準備|じゅんび}をして、{晴|は}れた{朝|あさ}に{出|で}かけた。']),
+    'b04': ('タンポポの{葉|は}のこと', ['タンポポは、{花|はな}が{咲|さ}かないまま{綿毛|わたげ}になる。', 'タンポポの{綿毛|わたげ}は、{水|みず}に{流|なが}されて{種|たね}を{運|はこ}ぶ。']),
+    'b05': ('{図書館|としょかん}で{働|はたら}く{人|ひと}', ['{図書館|としょかん}には{本|ほん}が{少|すく}なく、{決|き}まりもない。', '{図書館|としょかん}には{本|ほん}がたくさんあり、{大|おお}きな{声|こえ}で{話|はな}してもよい。']),
+    'b06': ('{新幹線|しんかんせん}が{止|と}まる{駅|えき}', ['{新幹線|しんかんせん}の{先頭|せんとう}は{平|たい}らで、{町|まち}の{電車|でんしゃ}の{先頭|せんとう}はとがっている。', '{電車|でんしゃ}の{先頭|せんとう}の{形|かたち}は、{走|はし}る{時間|じかん}に{合|あ}わせて{違|ちが}う。']),
+    'b07': ('{信号機|しんごうき}の{高|たか}さ', ['{信号機|しんごうき}は{色|いろ}で{合図|あいず}を{出|だ}しているが、{守|まも}らなくてもよい。', '{信号機|しんごうき}は{音|おと}で{合図|あいず}を{出|だ}していて、それを{守|まも}ることが{命|いのち}を{守|まも}る。']),
+    'b08': ('{給食|きゅうしょく}の{食|た}べ{方|かた}', ['{学校|がっこう}の{給食|きゅうしょく}は、{教室|きょうしつ}で{子|こ}どもたちが{作|つく}っている。', '{学校|がっこう}の{給食|きゅうしょく}は、お{店|みせ}から{買|か}ってくる。']),
+    'b09': ('ペンギンがすむ{場所|ばしょ}', ['ペンギンは{空|そら}を{飛|と}べるが、{泳|およ}ぐことはできない。', 'ペンギンは、{空|そら}も{飛|と}べないし、{泳|およ}ぐこともできない。']),
+    'b10': ('アリが{眠|ねむ}る{時間|じかん}', ['アリは{土|つち}の{中|なか}の{巣|す}で{暮|く}らし、{食|た}べ{物|もの}は{一匹|いっぴき}だけで{運|はこ}ぶ。', 'アリは、{巣|す}を{作|つく}らずに{外|そと}で{暮|く}らしている。']),
+    'b11': ('{電話|でんわ}の{作|つく}り{方|かた}', ['{電話|でんわ}は、{昔|むかし}のほうが{今|いま}よりいろいろなことができた。', '{昔|むかし}の{電話|でんわ}は{持|も}って{歩|ある}けたが、{今|いま}の{電話|でんわ}は{家|いえ}に{置|お}いて{使|つか}う。']),
+    'b12': ('{踏切|ふみきり}の{作|つく}り{方|かた}', ['{踏切|ふみきり}は{音|おと}や{光|ひかり}や{棒|ぼう}で{知|し}らせるが、{止|と}まらずに{渡|わた}ってよい。', '{踏切|ふみきり}では、{棒|ぼう}が{下|お}りてから{急|いそ}いで{渡|わた}る。']),
+    'b13': ('タオルの{洗|あら}い{方|かた}', ['{手|て}には{汚|よご}れが{付|つ}かないので、{洗|あら}わなくてよい。', '{手|て}は、{石|せっ}けんを{使|つか}わずにタオルで{拭|ふ}くだけでよい。']),
+    'b14': ('バスの{乗|の}り{方|かた}', ['バスは{線路|せんろ}を、{電車|でんしゃ}は{道路|どうろ}を{走|はし}るので、{走|はし}り{方|かた}が{違|ちが}う。', 'バスも{電車|でんしゃ}も、{道|みち}が{混|こ}むと{遅|おく}れる。']),
+    'b15': ('{動物|どうぶつ}たちの{子|こ}{育|そだ}て', ['{冬|ふゆ}の{山|やま}でも、{動物|どうぶつ}たちは{夏|なつ}と{同|おな}じように{過|す}ごす。', '{冬|ふゆ}になると、{動物|どうぶつ}たちはみんな{暖|あたた}かい{国|くに}へ{飛|と}んで{行|い}く。']),
+    'b16': ('{田|た}んぼにいる{生|い}き{物|もの}', ['{秋|あき}に{植|う}えて{春|はる}に{刈|か}り{取|と}った{稲|いね}が、お{米|こめ}になる。', 'お{米|こめ}は、{稲|いね}ではなく{麦|むぎ}からできる。']),
+    'b17': ('{影|かげ}で{遊|あそ}ぶ{方法|ほうほう}', ['{影|かげ}は{太陽|たいよう}と{同|おな}じ{側|がわ}にでき、{長|なが}さはいつも{同|おな}じだ。', '{影|かげ}は、{昼|ひる}に{長|なが}くなり、{朝|あさ}と{夕方|ゆうがた}に{短|みじか}くなる。']),
+    'b18': ('{駅|えき}の{建物|たてもの}の{大|おお}きさ', ['{駅|えき}では、{運転士|うんてんし}さんだけが{働|はたら}いている。', '{駅|えき}では、いろいろな{人|ひと}が{同|おな}じ{仕事|しごと}をしている。']),
+    's01': ('{校庭|こうてい}で{絵|え}を{描|か}いたこと', ['ケンは{校庭|こうてい}で{縄跳|なわと}びをしたあと、{教室|きょうしつ}で{絵|え}を{描|か}いた。', 'ケンは、{教室|きょうしつ}で{縄跳|なわと}びの{練習|れんしゅう}をした。']),
+    's02': ('{去年|きょねん}の{夏|なつ}に{海|うみ}へ{行|い}ったこと', ['ユイは{去年|きょねん}は{自転車|じてんしゃ}に{乗|の}れたが、{今|いま}は{乗|の}れない。', 'ユイは、{転|ころ}ぶのが{嫌|いや}で{練習|れんしゅう}をやめた。']),
+    's03': ('ソラと{遊|あそ}ぶハルのこと', ['ソラがこっそりカードを{作|つく}っている{間|あいだ}、ハルはつまらなく{思|おも}っていた。', 'ハルは、ソラの{目|め}の{前|まえ}でカードを{作|つく}った。']),
+    's04': ('{駅|えき}で{弁当|べんとう}を{食|た}べたこと', ['タクは{家|いえ}で{写真|しゃしん}を{撮|と}り、{駅|えき}で{父|ちち}に{見|み}せた。', 'タクは、{駅|えき}で{写真|しゃしん}を{撮|と}るのを{忘|わす}れた。']),
+    's05': ('{家|いえ}で{弁当|べんとう}を{食|た}べたこと', ['ミオは{動物園|どうぶつえん}で{弁当|べんとう}を{作|つく}り、{家|いえ}で{食|た}べた。', 'ミオは、{弁当|べんとう}を{家|いえ}に{忘|わす}れて{動物園|どうぶつえん}へ{行|い}った。']),
+    's06': ('{朝|あさ}{早|はや}く{本|ほん}を{読|よ}んだこと', ['リクは{朝|あさ}{起|お}きられなかったので、{夜|よる}{遅|おそ}くまで{本|ほん}を{読|よ}んだ。', 'リクは{夜|よる}{遅|おそ}くまで{本|ほん}を{読|よ}んだが、{次|つぎ}の{朝|あさ}は{早|はや}く{起|お}きた。']),
+    's07': ('ナオが{一番|いちばん}になったこと', ['{徒競走|ときょうそう}で、ナオは{一番|いちばん}になり、アキは{転|ころ}んでしまった。', '{徒競走|ときょうそう}で、アキもナオも{転|ころ}んでしまった。']),
+    's08': ('{祖母|そぼ}の{家|いえ}で{遊|あそ}んだこと', ['ソウタは{祖母|そぼ}と{電車|でんしゃ}に{乗|の}り、{海|うみ}で{遊|あそ}んだ。', 'ソウタは、{駅|えき}に{着|つ}いても{祖母|そぼ}に{会|あ}えなかった。']),
+    's09': ('{来月|らいげつ}の{大会|たいかい}のこと', ['サキは{大会|たいかい}でどきどきして、{問題|もんだい}を{解|と}けなかった。', 'サキは、{大会|たいかい}に{出|で}ないでメダルをもらった。']),
+    's10': ('{庭|にわ}で{遊|あそ}ぶマイのこと', ['マイが{庭|にわ}で{練習|れんしゅう}しているのを{見|み}て、シンはお{茶|ちゃ}を{用意|ようい}した。', 'マイは、シンの{練習|れんしゅう}に{気|き}づかなかった。']),
+    's11': ('{種|たね}を{買|か}いに{行|い}ったこと', ['レンは{水|みず}をやらなかったので、{芽|め}が{出|で}なかった。', 'レンの{鉢|はち}は、{種|たね}をまいた{次|つぎ}の{日|ひ}に{芽|め}が{出|で}た。']),
+    's12': ('{外|そと}で{友達|ともだち}と{走|はし}ったこと', ['カナは、{水|みず}たまりをよけて{歩|ある}いた。', 'カナは{長靴|ながぐつ}を{履|は}かないで{外|そと}に{出|で}て、{水|みず}たまりで{遊|あそ}んだ。']),
+}
 DR_SKILLS = {
     'boundary': ('切れ目を見つける', '話題が変わるところ（意味段落の切れ目）を見つける。'),
     'label': ('まとまりに見出しをつける', 'いくつかの段落に共通する話題を、短い言葉で言う。'),
@@ -1007,12 +1081,16 @@ def danraku_content():
         menus[menu['menu_id']] = menu
         register('menu', menu['menu_id'], menu)
 
-    def add(level, passage_id, order, paragraphs, cut, skill, word, prompt, options, explanation, hint):
+    def add(level, passage_id, order, paragraphs, cut, skill, word, prompt, options, explanation, hint, nf=None):
         bank_id = f'danraku-{passage_id}-{order}'
         question = dict(id=bank_id, kind=kind, level=level, word=_sm_rb(word), prompt=_sm_rb(prompt),
                         options=[_sm_rb(o) for o in options], answer=_sm_rb(options[0]), explanation=_sm_rb(explanation),
                         hint=_sm_rb(hint), emoji='', passage=_sm_rb('\n'.join(paragraphs)), passage_id='danraku-' + passage_id,
                         passage_order=order, ui='choice', paras=[_sm_rb(p) for p in paragraphs], cut=cut)
+        if nf:
+            # nf＝正解を抜く回（どれでもないが正解）に出してよい選択肢（本文とはっきりちがうもの）。
+            question['nf'] = [_sm_rb(o) for o in nf]
+            assert len(nf) >= 3 and all(o in options[1:] for o in nf), bank_id
         questions.append(question)
         snapshot = {k: question[k] for k in ('word', 'prompt', 'options', 'answer', 'explanation', 'hint', 'passage')}
         content_hash = digest(json.dumps(question, ensure_ascii=False, sort_keys=True))
@@ -1028,7 +1106,8 @@ def danraku_content():
                  correct_answer_spec={'choice_id': choices[question['answer']], 'assessment': 'exact_choice'},
                  choice_ids=list(choices.values()), choice_count=len(choices), target_expression=_sm_plain(word),
                  content_snapshot=snapshot, is_generated=False, generator_id=None, generator_version=None,
-                 instance_parameters=None, is_active=True))
+                 instance_parameters=None, is_active=True,
+                 **({'none_choice_ids': [choices[value] for value in question['nf']]} if nf else {})))
 
     for level, passages in DR_PASSAGES.items():
         for pid, paragraphs, cut, head_a, head_b, ask, label_wrong, whole, cue, cue_text in passages:
@@ -1041,16 +1120,19 @@ def danraku_content():
                 f'{range_a}は「{head_a}」、{range_b}は「{head_b}」の{{話|はなし}}です。{DR_MARKS[cut - 1]}から{{話|はなし}}が{{変|か}}わります。{{手|て}}がかりは「{DR_CUES[cue]}」。{cue_text}',
                 '{場所|ばしょ}・{時間|じかん}・だれの{話|はなし}か・{何|なに}の{話|はなし}かが{変|か}わるところを{探|さが}そう。{同|おな}じ{話|はなし}が{続|つづ}いているところは、1つのまとまりだよ。')
             asked, head, other = (range_a, head_a, head_b) if ask == 'a' else (range_b, head_b, head_a)
+            label_false, whole_false = DR_NONE_FALSE[pid]
             add(level, pid, 2, paragraphs, cut, 'label', 'まとまりの{見出|みだ}し',
                 f'{asked}のまとまりは、{{何|なん}}の{{話|はなし}}？',
-                [head, other, *label_wrong],
+                [head, other, *label_wrong, label_false],
                 f'{asked}は、どれも「{head}」について{{書|か}}いてあります。「{other}」は、もう1つのまとまりの{{話|はなし}}です。',
-                'まとまりの{中|なか}の、どの{段落|だんらく}にも{当|あ}てはまる{言葉|ことば}を{選|えら}ぼう。1つの{段落|だんらく}にしか{書|か}いていないことは、{見出|みだ}しにならないよ。')
+                'まとまりの{中|なか}の、どの{段落|だんらく}にも{当|あ}てはまる{言葉|ことば}を{選|えら}ぼう。1つの{段落|だんらく}にしか{書|か}いていないことは、{見出|みだ}しにならないよ。',
+                nf=[other, label_wrong[1], label_false])
             add(level, pid, 3, paragraphs, cut, 'whole', '{全体|ぜんたい}のまとめ',
                 '{全体|ぜんたい}として、{要|よう}するにどんな{文章|ぶんしょう}？',
-                whole,
+                [*whole, *whole_false],
                 f'「{head_a}」と「{head_b}」の{{両方|りょうほう}}が{{入|はい}}っているのは「{whole[0].rstrip("。")}」です。',
-                '2つのまとまりの{両方|りょうほう}が{入|はい}っているものを{選|えら}ぼう。{片方|かたほう}だけのものは、{全体|ぜんたい}のまとめにならないよ。')
+                '2つのまとまりの{両方|りょうほう}が{入|はい}っているものを{選|えら}ぼう。{片方|かたほう}だけのものは、{全体|ぜんたい}のまとめにならないよ。',
+                nf=[whole[3], *whole_false])
     by_passage = {}
     for q in questions:
         by_passage.setdefault(q['passage_id'], []).append(q)
@@ -1081,7 +1163,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.23"
+APP_VERSION = "38.24"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -4105,6 +4187,7 @@ KOTOBA_SUMMARY_CSS = (
 def _kotoba_summary_frontend(frontend):
     """「内容の要約」の単元を加える（出題・操作・記録・読み上げ）。"""
     setup = ("kinds.summary='内容の要約'; QUESTION_COUNTS.summary=6;\n"
+             + "function cmNonePicks(q){const p=session&&session.nonePicks&&session.nonePicks[q.id];return Array.isArray(p)&&p.length===3&&p.every(v=>q.nf.includes(v))?p:q.nf.slice(0,3)}\n"
              + 'bank.push(...' + json.dumps(SUMMARY_BANK, ensure_ascii=False) + ');\n'
              + 'Object.assign(CM_QUESTION_META,' + json.dumps(SUMMARY_META, ensure_ascii=False) + ');\n'
              + 'Object.assign(CM_MENU_META,' + json.dumps(SUMMARY_MENUS, ensure_ascii=False) + ');\n').replace('<', '\\u003c')
@@ -4116,14 +4199,18 @@ def _kotoba_summary_frontend(frontend):
         ("},q.passage,true);", "},q.passage,true);if(cmSmPassageHeard(q))speechTargets.pop();"),
         ("started=Date.now();if(q.kind==='explain'){", "started=Date.now();if(cmSmCustom(q)){cmSmControls(p,q)}else if(q.kind==='explain'){"),
         # 操作で答える問題には「どれでもない」を入れない。
-        # 2026-12-28：要約の4択は、途中から再開した回でも「どれでもない」を正解にしない（下の cmPlanNoneChoice の書きかえと同じ理由）。
-        ("if(q.kind==='explain')return null;", "if(q.kind==='explain'||cmSmCustom(q))return null;if(q.kind==='summary'||q.kind==='danraku')return 'none_option_v1';"),
+        ("if(q.kind==='explain')return null;", "if(q.kind==='explain'||cmSmCustom(q))return null;"),
         # 2026-12-18：選択肢の入れかえ（cmPlanNoneChoice の書きかえ）に合わせて、要約の問題は「どれでもない」にも入れかえにもしない。
-        # 2026-12-28：要約の4択は「どれでもない」を正解にしない。まちがいの選択肢に「本文に本当に書いてあるが中心ではない」ものがあり、
-        # 正解を抜くと、本当のことを選んだのに不正解（こたえ：どれでもない）になるため。「どれでもない」は不正解の選択肢としてだけ出す。
-        # 意味段落（danraku）の2問目・3問目も同じ作り（本文に書いてあるが一部だけの選択肢）なので、同じ扱いにする。
         ("  if(!q||!Array.isArray(q.options))return;\n  const noneCorrect=",
-         "  if(!q||!Array.isArray(q.options)||cmSmCustom(q))return;\n  const noneCorrect=q.kind!=='summary'&&q.kind!=='danraku'&&"),
+         "  if(!q||!Array.isArray(q.options)||cmSmCustom(q))return;\n  const noneCorrect="),
+        # 2026-12-28：要約・意味段落の4択は、まちがいの選択肢に「本文に書いてあるが中心ではない（一部だけ）」ものがある。
+        # 正解を抜く回（どれでもないが正解）にそれを出すと答えが言いきれないので、その回は「本文とはっきりちがう」選択肢（q.nf）から3つだけ出す。
+        # ふつうの回（正解あり）は、これまでどおり全部のまちがいから2つ選ぶ。
+        ("function cmHasNoneDistractors(q,s=session){\n const wrong=cmWrongValues(q);",
+         "function cmHasNoneDistractors(q,s=session){\n if(Array.isArray(q.nf))return q.nf.length>=3;\n const wrong=cmWrongValues(q);"),
+        ("  if(noneCorrect&&cmHasNoneDistractors(q,s)){positions.push(index);return}",
+         "  if(noneCorrect&&cmHasNoneDistractors(q,s)){if(Array.isArray(q.nf)){s.nonePicks=s.nonePicks||{};s.nonePicks[q.id]=shuffle(q.nf).slice(0,3)}positions.push(index);return}"),
+        (" if(variant==='none_correct_v1'){\n", " if(variant==='none_correct_v1'){\n  if(Array.isArray(q.nf))return cmNonePicks(q);\n"),
         ("self:q.kind==='explain'};session.answers.push(r);",
          "self:q.kind==='explain'};{const sm=cmSmTake();if(sm&&q.kind==='summary')r.sm=sm}session.answers.push(r);"),
         ("if(!r.self)f.append(el('p',{text:`こたえ：${r.noneChoiceCorrect?CM_NONE_CHOICE:q.answer}`}));",
@@ -4514,7 +4601,7 @@ function cmApplyParentReview(a){
  ids.forEach((id,index)=>{
   const q=bank.find(x=>x.id===id),one={kind:q.kind,ids:[id]};
   cmPlanNoneChoice(one,shuffle(bank.filter(x=>x.kind===q.kind&&x.level===q.level)),weak,true);
-  Object.assign(session.noneExtras,one.noneExtras||{});Object.assign(session.wrongPicks,one.wrongPicks||{});
+  Object.assign(session.noneExtras,one.noneExtras||{});Object.assign(session.wrongPicks,one.wrongPicks||{});session.nonePicks=Object.assign(session.nonePicks||{},one.nonePicks||{});
   if((one.noneChoiceIndexes||[]).length)positions.push(index);
  });
  session.noneChoiceIndexes=positions;session.noneChoiceIndex=positions.length?positions[0]:null;
@@ -4875,6 +4962,9 @@ def _kotoba_presented_choices(payload, question, question_id):
         if len(wrong) == 2:
             wrong.add(KOTOBA_EXTRA_CHOICE_ID)
         valid = shown == wrong
+        # 2026-12-28：要約・意味段落の4択は、正解を抜く回に「本文とはっきりちがう」選択肢（none_choice_ids）から3つを出す。
+        if question.get('none_choice_ids'):
+            valid = shown <= set(question['none_choice_ids'])
         correct = KOTOBA_NONE_CHOICE_ID
     else:
         valid = False
@@ -5040,7 +5130,9 @@ def catalog_ready(url,key,version,launch_url):
             releases.append((CONTENT_VERSION, DANRAKU_ROWS))
             for release_version, release_rows in releases:
                 ordered=sorted(release_rows,key=lambda r:{'menu':0,'skill':1,'question':2}[r['entry_type']])
-                markers=[ordered[0]['entry_id'],ordered[-1]['entry_id']]
+                # 2026-12-28：行が少ない教材（要約・意味段落など）は、全部の行で確かめる。問題文を直すと問題IDが変わるので、
+                # 最初と最後の行だけでは、途中の問題を直したときに台帳へ出し直されない。
+                markers=[r['entry_id'] for r in ordered] if len(ordered)<=150 else [ordered[0]['entry_id'],ordered[-1]['entry_id']]
                 existing=client.table('chokomana_learning_catalog').select('entry_id').eq('source_app',SOURCE_APP).eq('content_version',release_version).in_('entry_id',markers).execute().data
                 if {r['entry_id'] for r in existing}==set(markers):
                     continue
@@ -5123,9 +5215,9 @@ def commit_events(client,profile,device,writer,state,revision,events,active):
         rows=client.table('chokomana_learning_catalog').select('entry_id,entry_type,payload').eq('source_app',SOURCE_APP).eq('content_version',version).in_('entry_id',list(ids)).execute().data if ids else [{'entry_id':'version-marker','entry_type':'skill','payload':{}}]
         if not rows:raise ValueError('過去の教材台帳が見つかりません。記録を端末に保持します。')
         older[version]=rows
-    # 作り直す前の「内容の要約」の問題（同じ教材の版で、今は無い問題ID）の記録は、ほかの記録の保存を止めないよう
+    # 作り直す前の「内容の要約」「意味段落」の問題（同じ教材の版で、今は無い問題ID）の記録は、ほかの記録の保存を止めないよう
     # 受け付けない記録として別の表に残し、保存済みとして返す（端末に残り続けて「保存を確認できません」になるのを防ぐ）。
-    retired=[e for e in events if isinstance(e,dict) and isinstance(e.get('question_id'),str) and e['question_id'].startswith('summary-')
+    retired=[e for e in events if isinstance(e,dict) and isinstance(e.get('question_id'),str) and e['question_id'].startswith(('summary-','danraku-'))
              and e.get('content_version') in QUESTIONS_BY_VERSION and e['question_id'] not in QUESTIONS_BY_VERSION[e['content_version']]]
     if retired:
         if resolve_identity(client,device)!=profile:raise PermissionError('学習者が切り替わりました。')
