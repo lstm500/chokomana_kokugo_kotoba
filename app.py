@@ -4055,7 +4055,8 @@ function cmReadSteps(state){
    step.parts.push(row.part);step.kana+=row.kana;step.plain+=row.plain;used+=row.kana.length;
   }
  }
- if(targets.length)steps.push({kind:'question',node:targets.at(-1).node,parts:cmQuestionSpeech({speechTargets:targets}),
+ // 意味段落（2026-12-28）：質問は毎回ほぼ同じ指示なので、お手本を聞くだけにする（声に出して読むのは文章だけ）。
+ if(targets.length)steps.push({kind:'question',listen:state.question?.kind==='danraku',node:targets.at(-1).node,parts:cmQuestionSpeech({speechTargets:targets}),
   kana:targets.map(x=>cmReadKana(x.node,state.question)).join(''),
   plain:targets.map(x=>cmReadPlain(cmSpeechBaseCharacters(x.node).map(c=>c.text).join('').replaceAll('空欄',''))).join('')});
  state.readStep=Math.min(s.cmReadAt?.index===state.index?s.cmReadAt.step:0,Math.max(0,steps.length-1));
@@ -4065,7 +4066,9 @@ function cmReadStepNow(state){return cmReadSteps(state)[state.readStep]||null}
 // お手本の読み上げ：いまの段の文だけを読む。
 function cmReadModelParts(state){
  const steps=cmReadSteps(state),step=steps[state.readStep];if(!step)return [];
- const intro=state.readStep===0?CM_MODEL_READING_INTRO:step.kind==='question'?'つぎは、質問だよ。お手本を聞いてね。':'つづきの お手本を聞いてね。';
+ const intro=state.readStep===0?CM_MODEL_READING_INTRO:step.kind==='question'?(step.listen?'つぎは、質問だよ。':'つぎは、質問だよ。お手本を聞いてね。'):'つづきの お手本を聞いてね。';
+ // 聞くだけの段（意味段落の質問）では、「声に出して読んでみよう」は言わない。
+ if(step.listen)return [{text:intro,words:[]},...step.parts];
  return [{text:intro,words:[]},...step.parts,{text:step.kind==='passage'?'今度は、同じ文を声に出して読んでみよう。':CM_MODEL_READING_NEXT,words:[]}];
 }
 // いま読む文に色をつける（本文がある問題だけ）。
@@ -4081,9 +4084,9 @@ function cmReadMark(state){
 function cmStartReading(state,openMessage,cancelled=false){
  const step=cmReadStepNow(state),last=!step||state.readStep>=state.readSteps.length-1,R=window.SpeechRecognition||window.webkitSpeechRecognition;
  const next=()=>{state.readStep++;state.session.cmReadAt={index:state.index,step:state.readStep};state.readExpected=null;state.readTries=0;state.readBox?.remove();persist();cmReadRequiredQuestion()};
- const open=()=>{cmReadMark(null);cmOpenQuestionAnswers(state,cmSmCustom(state.question)?cmReadAnswerCue(state.question):openMessage)};
+ const open=()=>{cmReadMark(null);cmOpenQuestionAnswers(state,cmSmCustom(state.question)||step?.listen?cmReadAnswerCue(state.question):openMessage)};
  if(state.answerReady||!step||state.session.cmReadIndex===state.index){open();return}
- if(!R||state.readNoMic||step.kana.length<4){
+ if(!R||state.readNoMic||step.listen||step.kana.length<4){
   if(last)open();
   else if(cancelled)kotobaWriteText(state.status,'「お[[手本|てほん]]をもう[[一度|いちど]][[聞|き]]く」を[[押|お]]してね。');
   else next();
