@@ -1081,7 +1081,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.20"
+APP_VERSION = "38.21"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -4058,10 +4058,13 @@ def _kotoba_summary_frontend(frontend):
         ("},q.passage,true);", "},q.passage,true);if(cmSmPassageHeard(q))speechTargets.pop();"),
         ("started=Date.now();if(q.kind==='explain'){", "started=Date.now();if(cmSmCustom(q)){cmSmControls(p,q)}else if(q.kind==='explain'){"),
         # 操作で答える問題には「どれでもない」を入れない。
-        ("if(q.kind==='explain')return null;", "if(q.kind==='explain'||cmSmCustom(q))return null;"),
+        # 2026-12-28：要約の4択は、途中から再開した回でも「どれでもない」を正解にしない（下の cmPlanNoneChoice の書きかえと同じ理由）。
+        ("if(q.kind==='explain')return null;", "if(q.kind==='explain'||cmSmCustom(q))return null;if(q.kind==='summary')return 'none_option_v1';"),
         # 2026-12-18：選択肢の入れかえ（cmPlanNoneChoice の書きかえ）に合わせて、要約の問題は「どれでもない」にも入れかえにもしない。
+        # 2026-12-28：要約の4択は「どれでもない」を正解にしない。まちがいの選択肢に「本文に本当に書いてあるが中心ではない」ものがあり、
+        # 正解を抜くと、本当のことを選んだのに不正解（こたえ：どれでもない）になるため。「どれでもない」は不正解の選択肢としてだけ出す。
         ("  if(!q||!Array.isArray(q.options))return;\n  const noneCorrect=",
-         "  if(!q||!Array.isArray(q.options)||cmSmCustom(q))return;\n  const noneCorrect="),
+         "  if(!q||!Array.isArray(q.options)||cmSmCustom(q))return;\n  const noneCorrect=q.kind!=='summary'&&"),
         ("self:q.kind==='explain'};session.answers.push(r);",
          "self:q.kind==='explain'};{const sm=cmSmTake();if(sm&&q.kind==='summary')r.sm=sm}session.answers.push(r);"),
         ("if(!r.self)f.append(el('p',{text:`こたえ：${r.noneChoiceCorrect?CM_NONE_CHOICE:q.answer}`}));",
