@@ -1485,7 +1485,7 @@ def _kotoba_text_fix_frontend(frontend):
 #   ・同じ回に2回以上あったら、その回のメダルの色が1段階下がる（データベースの chokomana_medal_before_insert_v2）。
 #   ・このブロック（CM_HASTE_JS と cm_haste_config）は全アプリで同じ内容。アプリごとに違うのは CM_HASTE_APP と CM_HASTE_HOOKS だけ。
 CM_HASTE_APP = 'kotoba'
-CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v4
+CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアルタイム注意（2026-12-28）。 v5
    速すぎる回答＝その単元でふだん正解するときの時間（直近30日の中央値）の半分より短い、最初の回答（正誤は問わない）。
    境目は Supabase の chokomana-haste（cm_haste_limits_v1）から受け取る。まだ記録が少なく境目がない単元では何も出さない。
    ただし純粋な暗記の単元（保存先の表 cm_haste_memory_menus）では、速くて正解の回答は対象にしない（速くてまちがいは対象）。
@@ -1498,7 +1498,7 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    それまでと、注意を出している間は、画面の操作だけを受け付けない（最長30秒で必ず注意を出し、ボタンは必ず使えるようになる）。 */
 (()=>{
  if(window.cmHaste)return;
- const api=window.cmHaste={event(){},response(){},configure(){},lower(a,g){return g},active:false,get busy(){return !!open}};
+ const api=window.cmHaste={event(){},response(){},configure(){},lower(a,g){return g},medals(){},active:false,get busy(){return !!open}};
  let cfg=null,profile=null,limits=null,limitsAt=0,loading=null;
  const sessions=new Map(),units=new Map(),seen=new Set(),snaps=new Map(),shown=new Map(),passed=new Set(),blocks=[];
  let open=null,waiting=[];
@@ -1584,7 +1584,7 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
    if(!event||typeof event!=='object')return;
    learner(event.profile_id);
    const p=event.payload||{},type=event.event_type;
-   if(type==='session_started'){if(event.attempt_id){sessions.set(event.attempt_id,p.menu_id??null);if(sessions.size>20)sessions.delete(sessions.keys().next().value)}loadLimits(false);return}
+   if(type==='session_started'){if(event.attempt_id){try{sessionStorage.setItem(planKey(event.attempt_id),p.plan_item_id||'none')}catch(e){}sessions.set(event.attempt_id,p.menu_id??null);if(sessions.size>20)sessions.delete(sessions.keys().next().value)}loadLimits(false);return}
    if(type==='item_presented'){
     if(event.occurrence_id){
      shown.set(event.occurrence_id,Date.now());if(shown.size>200)shown.delete(shown.keys().next().value);
@@ -1810,10 +1810,67 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   const next=waiting.shift();
   if(next)show(next);
  }
+ // ── 金メダルを賭けた回（2026-12-28）──
+ // やり切ったときのメダル画面で、もらえた枚数だけメダルを並べる。枚数は保存先（chokomana-haste の bet）が決める。
+ // 各アプリは、メダルの印（アイコン）を描いたあとに毎回 cmHaste.medals(回のID, 印の要素) を呼ぶ。賭けていない回・読めないときは何も変えない。
+ const betCount=new Map(),betAsking=new Map();
+ const planKey=a=>'cm_bet_plan:'+a;
+ function betPlan(a){try{return sessionStorage.getItem(planKey(a))}catch(e){return null}}
+ const BET_CSS='.cm-bet-row{display:flex;justify-content:center;align-items:center;gap:14px;margin:0 auto 8px}.cm-bet-row>*{margin:0!important;flex:none}'
+  +'.cm-bet-twin{animation:cmBetPop .55s cubic-bezier(.2,1.5,.5,1)}@keyframes cmBetPop{from{transform:scale(0) rotate(-90deg)}to{transform:none}}'
+  +'.cm-bet-line{flex-basis:100%;text-align:center;margin:0 0 8px!important;font-size:17px!important;font-weight:800;line-height:2!important;color:#8a5a00}.cm-bet-line rt{font-size:.5em;font-weight:600}.cm-result-medal .cm-bet-row{margin:0}.cm-result-medal .cm-bet-line{order:9;margin:0!important}'
+  +'@media(prefers-reduced-motion:reduce){.cm-bet-twin{animation:none}}';
+ function clearTwins(icon){
+  const row=icon.parentElement;
+  if(!row||!row.classList.contains('cm-bet-row'))return;
+  if(row.nextElementSibling&&row.nextElementSibling.classList.contains('cm-bet-line'))row.nextElementSibling.remove();
+  row.before(icon);row.remove();
+ }
+ function drawTwins(icon,n){
+  const again=icon.dataset.cmBetDrawn===icon.dataset.cmBet;
+  clearTwins(icon);
+  if(!document.getElementById('cmBetCss')){const st=document.createElement('style');st.id='cmBetCss';st.textContent=BET_CSS;document.head.appendChild(st)}
+  const row=document.createElement('div');row.className='cm-bet-row';
+  icon.before(row);row.append(icon);
+  for(let i=1;i<n;i++){
+   const twin=icon.cloneNode(true);twin.removeAttribute('id');twin.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
+   twin.setAttribute('aria-hidden','true');if(!again)twin.classList.add('cm-bet-twin');row.append(twin);
+  }
+  const c=icon.classList,R=(k,y)=>'<ruby>'+k+'<rt>'+y+'</rt></ruby>';
+  const name=c.contains('neba')||c.contains('gold')?R('金','きん'):c.contains('silver')?R('銀','ぎん'):c.contains('bronze')?R('銅','どう'):R('白','しろ');
+  const line=document.createElement('p');line.className='cm-bet-line';
+  line.innerHTML=R('金','きん')+'メダルを '+R('賭けた','かけた')+' ごほうび！<br>'+name+'メダルを '+n+R('枚','まい')+' もらえるよ';
+  row.after(line);
+  icon.dataset.cmBetDrawn=icon.dataset.cmBet;
+ }
+ api.medals=(attempt,icon,plan)=>{
+  try{
+   if(!icon)return;
+   const id=attempt?String(attempt):'';
+   icon.dataset.cmBet=id;
+   if(!id){clearTwins(icon);return}
+   if(betCount.has(id)){const n=betCount.get(id);if(n>1)drawTwins(icon,n);else clearTwins(icon);return}
+   clearTwins(icon);
+   if(!cfg||!profile)return;
+   const known=plan!==undefined?(plan||'none'):betPlan(id);
+   if(known==='none')return; // 「今日やること」からの回ではない（賭けられない）
+   if(!betAsking.has(id)){
+    const ask=()=>call({action:'bet',attempt_id:id,plan_item_id:known||null});
+    betAsking.set(id,ask().then(j=>j&&j.medals?j:new Promise(r=>setTimeout(r,2500)).then(ask)).then(j=>{if(j&&j.medals)betCount.set(id,j.medals)}).finally(()=>betAsking.delete(id)));
+   }
+   betAsking.get(id).then(()=>{if(icon.dataset.cmBet===id&&icon.isConnected&&betCount.get(id)>1)drawTwins(icon,betCount.get(id))});
+  }catch(e){}
+ };
 })();"""
 CM_HASTE_HOOKS = (
     ('function cmTrackUnitTime(owner, event){\n',
      'function cmTrackUnitTime(owner, event){\n try{window.cmHaste&&window.cmHaste.event(event,owner)}catch(e){}\n'),
+    (" cmDailyAttempt=notice.attempt_id;if(wasHidden)cmDailyFocus=document.activeElement;",
+     " window.cmHaste?.medals(notice.attempt_id,popup.querySelector('#cmDailyIcon'));cmDailyAttempt=notice.attempt_id;if(wasHidden)cmDailyFocus=document.activeElement;"),
+    ("学習結果をこのページに保持しています。ちょこまなへ保存しています…':'この端末に記録しました。ちょこまなとの連携は未接続です。'})]));return card;",
+     "学習結果をこのページに保持しています。ちょこまなへ保存しています…':'この端末に記録しました。ちょこまなとの連携は未接続です。'})]));setTimeout(()=>window.cmHaste?.medals(notice.attempt_id,card.querySelector('.cm-result-medal-icon')),0);return card;"),
+    (" card.querySelector('.cm-result-medal-grade').textContent=name;",
+     " setTimeout(()=>window.cmHaste?.medals(notice.attempt_id,card.querySelector('.cm-result-medal-icon')),0);card.querySelector('.cm-result-medal-grade').textContent=name;"),
 )
 def cm_haste_config(url, key, profile=None):
     import hmac as _hmac, hashlib as _hashlib, time as _time
