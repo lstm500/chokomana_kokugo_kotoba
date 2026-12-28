@@ -1893,7 +1893,7 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   if(next)show(next);
  }
  // ── 金メダルを賭けた回（2026-12-28）──
- // やり切ったときのメダル画面で、もらえた枚数だけメダルを並べる。賭けた回かどうかは保存先（chokomana-haste の bet）に聞く。枚数は、金なら3枚、銀・銅・白は2枚。
+ // やり切ったときのメダル画面で、もらえた枚数だけメダルを並べる。賭けた回かどうかは保存先（chokomana-haste の bet）に聞く。枚数は、金なら3枚、銀なら2枚、銅・白は1枚（賭けないときと同じ）。
  // 各アプリは、メダルの印（アイコン）を描いたあとに毎回 cmHaste.medals(回のID, 印の要素) を呼ぶ。賭けていない回・読めないときは何も変えない。
  const betCount=new Map(),betAsking=new Map();
  const planKey=a=>'cm_bet_plan:'+a;
@@ -1909,7 +1909,8 @@ CM_HASTE_JS = r"""/* ちょこまな共通：速すぎる回答へのリアル�
   row.before(icon);row.remove();
  }
  function drawTwins(icon){
-  const n=icon.classList.contains('gold')||icon.classList.contains('neba')?3:2;
+  const n=icon.classList.contains('gold')||icon.classList.contains('neba')?3:icon.classList.contains('silver')?2:1;
+  if(n<2){clearTwins(icon);return}
   const again=icon.dataset.cmBetDrawn===icon.dataset.cmBet;
   clearTwins(icon);
   if(!document.getElementById('cmBetCss')){const st=document.createElement('style');st.id='cmBetCss';st.textContent=BET_CSS;document.head.appendChild(st)}
