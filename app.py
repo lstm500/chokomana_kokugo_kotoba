@@ -4238,8 +4238,8 @@ def _kotoba_summary_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_SUMMARY_CSS + '</style>', 1)
 
 
-# ---- 日本語検定チャレンジ（外枠だけ・2026-12-22）----
-# 入口と級の一覧だけ。問題はまだない（過去問の形をよく調べてから作る）ので、どの級も「準備中」で、
+# ---- 日本語検定（外枠だけ・2026-12-22、ホームに級の箱を並べる形に変更 2026-12-30）----
+# ホームの「日本語検定」の見出しと、級ごとの箱だけ。問題はまだないので、どの級も「準備中」で、
 # 教材台帳・今日やること・みまもりには何も登録しない。
 KENTEI_RUBY_WORDS = {
     '日本語検定': 'にほんごけんてい', '級': 'きゅう', '準備中': 'じゅんびちゅう', '小学': 'しょうがく', '年生': 'ねんせい',
@@ -4248,16 +4248,25 @@ KENTEI_RUBY_WORDS = {
 }
 KOTOBA_KENTEI_JS = r"""
 const CM_KT_GRADES=[['7級','小学2年生くらい'],['6級','小学4年生くらい'],['5級','小学校卒業くらい'],['4級','中学校卒業くらい'],['3級','高校卒業くらい'],['2級','大学卒業くらい'],['1級','社会人の上級']];
-function cmKtHome(){
- cancel();view='kentei';back('日本語検定チャレンジ');
- const p=el('section',{class:'panel'});
- p.append(el('p',{class:'muted',text:'問題を準備しています。もう少し待ってね。'}));
- for(const [name,age] of CM_KT_GRADES)p.append(el('div',{class:'cm-kt-grade'},[el('strong',{text:name}),el('span',{class:'muted',text:age}),el('span',{class:'cm-kt-state',text:'🔒 準備中'})]));
- root.append(p);
+// ホーム：見出し「日本語検定」の下に、級の箱を並べる。
+function cmKtSection(){
+ const g=el('div',{class:'cm-kt-grid'});
+ for(const [name,age] of CM_KT_GRADES){
+  const b=btn('',()=>cmKtGrade(name,age),'cm-kt-box');
+  b.append(el('strong',{text:name}),el('small',{text:age}),el('small',{class:'cm-kt-state',text:'準備中'}));
+  g.append(b);
+ }
+ return el('section',{class:'cm-kt'},[el('h2',{text:'📜 日本語検定'}),g]);
+}
+function cmKtGrade(name,age){
+ cancel();view='kentei';back('日本語検定 '+name);
+ root.append(el('section',{class:'panel'},[el('p',{text:age}),el('p',{class:'muted',text:'問題を準備しています。もう少し待ってね。'})]));
 }
 """
-KOTOBA_KENTEI_CSS = ('.cm-kt-grade{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #d6cfc2;border-radius:14px;padding:10px 12px;margin-top:8px}'
-                     '.cm-kt-grade strong{font-size:22px}.cm-kt-state{margin-left:auto;font-weight:700;opacity:.7}')
+KOTOBA_KENTEI_CSS = ('.cm-kt{margin-top:16px}.cm-kt h2{margin:0 0 8px}.cm-kt-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}'
+                     '.cm-kt-box{min-height:92px;padding:10px 6px;border:2px solid #d6cfc2;border-radius:16px;background:white;text-align:center}'
+                     '.cm-kt-box strong{display:block;font-size:22px}.cm-kt-box small{display:block;font-size:12px;line-height:1.5;color:#6d675f}'
+                     '.cm-kt-box .cm-kt-state{font-weight:700}@media(max-width:540px){.cm-kt-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}}')
 
 
 KOTOBA_DANRAKU_JS = r"""
@@ -4356,13 +4365,11 @@ def _kotoba_danraku_frontend(frontend):
 
 
 def _kotoba_kentei_frontend(frontend):
-    """ホームに「日本語検定チャレンジ」の入口と、級の一覧（準備中）を加える。"""
+    """ホームに「日本語検定」の見出しと、級の箱（準備中）を加える。"""
     patches = [
         ('function cmMedalKey()', 'Object.assign(cmRubyWords,' + json.dumps(KENTEI_RUBY_WORDS, ensure_ascii=False) + ');\n'
          + KOTOBA_KENTEI_JS + 'function cmMedalKey()'),
-        ("['🌱','苦手を練習','間違えた言葉をもう一度。','review'],",
-         "['🌱','苦手を練習','間違えた言葉をもう一度。','review'],['📜','日本語検定チャレンジ','準備中','kentei'],"),
-        ("()=>m==='settings'?settings():", "()=>m==='kentei'?cmKtHome():m==='settings'?settings():"),
+        ("c.append(g);let today=", "c.append(g,cmKtSection());let today="),
     ]
     for old, new in patches:
         assert frontend.count(old) == 1, old[:80]
