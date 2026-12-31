@@ -1976,7 +1976,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.26"
+APP_VERSION = "38.27"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -5460,6 +5460,72 @@ def _kotoba_status_place_frontend(frontend):
     return frontend
 
 
+# 自信の3つのボタン（試作、2027-01-01）：回答候補が出たあとの「この答えで こたえる」を「絶対これ／多分これ／迷っている」に置き換える。
+# ・押す回数は増えない。どれを押しても答えは同じように決まる。メダルや正誤には影響しない（まず傾向だけを見る）。
+# ・自信は学習記録 answer_confidence（sure・maybe・unsure と正誤）に残す。
+# ・「迷っている」を選んだ問題では、1回の学習で1度だけ「おうちの人に聞いてみる？」と誘う（押すと「この問題は難しい」と同じお知らせ）。
+#   そのときは「どうして えらんだ？」を聞かない（迷ったことはもう分かっていて、質問が2つ重なるため）。
+KOTOBA_CONFIDENCE_JS = r"""
+const CM_CF_LEVELS=[['sure','[[絶対|ぜったい]]これ'],['maybe','[[多分|たぶん]]これ'],['unsure','[[迷|まよ]]っている']];
+const CM_CF_INVITE='[[迷|まよ]]ったところを、おうちの[[人|ひと]]に[[聞|き]]いてみる？';
+function cmCfButtons(submit){
+ const row=el('div',{class:'cm-cf-row',role:'group','aria-label':'自信はどれくらい？'});
+ CM_CF_LEVELS.forEach(([level,text])=>{
+  const b=cmAnswerButton(text,()=>submit(level),'primary');b.dataset.cmConfidence=level;row.append(b);
+ });
+ // 「わからない」を選んだときは自信を聞かず、これまでのボタンで決める。
+ const plain=cmAnswerButton('この答えで こたえる',()=>submit(null),'primary');plain.dataset.cmConfidence='none';row.append(plain);
+ row.cmFor=value=>{for(const b of row.children)b.hidden=(b.dataset.cmConfidence==='none')!==(value==='わからない')};
+ row.cmFor(null);return row;
+}
+function cmCfTake(){const c=session?.cmConfidence;return c&&c.index===session.index?c.level:null}
+function cmCfRecord(correct){
+ const level=cmCfTake();if(!level)return;
+ cmEmit('learning_activity',{activity_type:'answer_confidence',substep_id:null,result:{confidence:level,correct:correct===true,response_id:cmRecorder.last_response_id||null},observation_basis:'explicit_choice'},cmCurrentOccurrence());
+}
+function cmCfInvited(r){
+ if(window.CM_PREVIEW||!session||!r||r.confidence!=='unsure')return false;
+ if(session.cmCfInvite===undefined)session.cmCfInvite=session.index;
+ return session.cmCfInvite===session.index;
+}
+function cmCfInvitePanel(){
+ const target=()=>document.querySelector('.cm-difficult-bar button'),box=el('div',{class:'cm-cf-invite'});
+ if(target()?.getAttribute('aria-pressed')==='true')return box;
+ const text=el('p',{text:CM_CF_INVITE});
+ const ask=btn('[[聞|き]]いてみる',()=>{
+  const b=target();if(!b)return;b.click();ask.disabled=true;
+  setTimeout(()=>{const sent=b.getAttribute('aria-pressed')==='true';ask.disabled=false;
+   kotobaWriteText(text,sent?'おうちの[[人|ひと]]に[[知|し]]らせたよ。':b.parentElement?.querySelector('[role="status"]')?.textContent||'もう[[一度|いちど]][[押|お]]してね。');
+   if(sent)ask.remove()},900);
+ },'ghost');
+ box.append(text,ask);return box;
+}
+"""
+KOTOBA_CONFIDENCE_CSS = ('.cm-cf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}.cm-cf-row[hidden]{display:none!important}'
+                         '.cm-voice-answer .cm-cf-row button{width:100%;min-width:0;min-height:52px;margin:0;padding:4px 2px;font-size:17px;white-space:nowrap}'
+                         '.cm-cf-row button[data-cm-confidence=none]{grid-column:1/-1}'
+                         '.cm-cf-invite:not(:empty){display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.cm-cf-invite p{margin:0;font-size:16px}.cm-cf-invite button{flex:none;min-height:44px;margin:0}')
+
+
+def _kotoba_confidence_frontend(frontend):
+    """答えを決めるボタンを、自信の3つのボタンにする（試作）。"""
+    patches = [
+        ("function cmVoiceAnswerPanel(state, choices, choiceList) {", KOTOBA_CONFIDENCE_JS + "function cmVoiceAnswerPanel(state, choices, choiceList) {"),
+        (" const confirm=cmAnswerButton('この答えで こたえる',()=>{\n  if(!current()||match===null||cmAnswerRecognition)return;\n  answer(match,match===state.correctChoice,method);\n },'primary');",
+         " const confirm=cmCfButtons(level=>{\n  if(!current()||match===null||cmAnswerRecognition)return;\n  session.cmConfidence=level?{index:session.index,level}:null;\n  answer(match,match===state.correctChoice,method);\n });"),
+        ("  confirm.hidden=match===null||listening;\n", "  confirm.cmFor(match);confirm.hidden=match===null||listening;\n"),
+        ("cmSubmit(v,correct,null,inputMethod);if(cmDrRedoStart(v,correct))return;", "cmSubmit(v,correct,null,inputMethod);cmCfRecord(correct);if(cmDrRedoStart(v,correct))return;"),
+        ("cmDrRedoApply(r);session.answers.push(r);", "if(cmCfTake())r.confidence=cmCfTake();cmDrRedoApply(r);session.answers.push(r);"),
+        (" if(!session||!r||r.correct||r.self)return false;\n if(session.cmReasonAt===undefined)", " if(!session||!r||r.correct||r.self||r.confidence==='unsure')return false;\n if(session.cmReasonAt===undefined)"),
+        ("if(cmReasonShouldAsk(r))f.append(cmReasonPanel(r));", "if(cmReasonShouldAsk(r))f.append(cmReasonPanel(r));if(cmCfInvited(r))f.append(cmCfInvitePanel());"),
+        ("const base=cmFeedbackNarrationBase(q,r);return nf?", "let base=cmFeedbackNarrationBase(q,r);if(cmCfInvited(r))base=[...(Array.isArray(base)?base:[base]),cmNfPlain(CM_CF_INVITE)];return nf?"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend.replace('</style>', KOTOBA_CONFIDENCE_CSS + '</style>', 1)
+
+
 def _kotoba_onomatope_frontend(frontend):
     """チャレンジに「擬音語」（初級・中級・上級）を加える。"""
     setup = ("kinds.onomatope='擬音語'; QUESTION_COUNTS.onomatope=" + str(ON_COUNT) + ';\n'
@@ -5893,6 +5959,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_kentei_frontend(frontend)
     frontend = _kotoba_onomatope_frontend(frontend)
     frontend = _kotoba_status_place_frontend(frontend)
+    frontend = _kotoba_confidence_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
