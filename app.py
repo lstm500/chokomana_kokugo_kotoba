@@ -1976,7 +1976,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.28"
+APP_VERSION = "38.29"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -5468,13 +5468,13 @@ def _kotoba_status_place_frontend(frontend):
 KOTOBA_CONFIDENCE_JS = r"""
 const CM_CF_LEVELS=[['sure','[[絶対|ぜったい]]これ'],['maybe','[[多分|たぶん]]これ'],['unsure','[[迷|まよ]]っている']];
 const CM_CF_INVITE='[[迷|まよ]]ったところを、おうちの[[人|ひと]]に[[聞|き]]いてみる？';
-function cmCfButtons(submit){
+function cmCfButtons(submit,make=cmAnswerButton){
  const row=el('div',{class:'cm-cf-row',role:'group','aria-label':'自信はどれくらい？'});
  CM_CF_LEVELS.forEach(([level,text])=>{
-  const b=cmAnswerButton(text,()=>submit(level),'primary');b.dataset.cmConfidence=level;row.append(b);
+  const b=make(text,()=>submit(level),'primary');b.dataset.cmConfidence=level;row.append(b);
  });
  // 「わからない」を選んだときは自信を聞かず、これまでのボタンで決める。
- const plain=cmAnswerButton('この答えで こたえる',()=>submit(null),'primary');plain.dataset.cmConfidence='none';row.append(plain);
+ const plain=make('この答えで こたえる',()=>submit(null),'primary');plain.dataset.cmConfidence='none';row.append(plain);
  row.cmFor=value=>{for(const b of row.children)b.hidden=(b.dataset.cmConfidence==='none')!==(value==='わからない')};
  row.cmFor(null);return row;
 }
@@ -5484,7 +5484,8 @@ function cmCfRecord(correct){
  cmEmit('learning_activity',{activity_type:'answer_confidence',substep_id:null,result:{confidence:level,correct:correct===true,response_id:cmRecorder.last_response_id||null},observation_basis:'explicit_choice'},cmCurrentOccurrence());
 }
 function cmCfInvited(r){
- if(window.CM_PREVIEW||!session||!r||r.confidence!=='unsure')return false;
+ // 「どれでもない」のあとの声の答えで迷ったときも同じように誘う。
+ if(window.CM_PREVIEW||!session||!r||(r.confidence!=='unsure'&&cmNfState()?.confidence!=='unsure'))return false;
  if(session.cmCfInvite===undefined)session.cmCfInvite=session.index;
  return session.cmCfInvite===session.index;
 }
@@ -5502,12 +5503,12 @@ function cmCfInvitePanel(){
 }
 """
 KOTOBA_CONFIDENCE_CSS = ('.cm-cf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}.cm-cf-row[hidden]{display:none!important}'
-                         '.cm-voice-answer .cm-cf-row button{width:100%;min-width:0;min-height:52px;margin:0;padding:4px 2px;font-size:17px;white-space:nowrap}'
+                         ':is(.cm-voice-answer,.cm-nf) .cm-cf-row button{width:100%;min-width:0;min-height:52px;margin:0;padding:4px 2px;font-size:17px;white-space:nowrap}'
                          '.cm-cf-row button[data-cm-confidence=none]{grid-column:1/-1}'
                          # 色と気持ちを結びつける：自信がある＝温かいオレンジ、多分＝おだやかな黄緑、迷い＝もやっとした青紫（正解・不正解の赤と緑は使わない）。
-                         '.cm-voice-answer .cm-cf-row button[data-cm-confidence=sure]{background:linear-gradient(160deg,#ffe3c2,#ffc48f);border:1px solid #e9a468;color:#5c2f08}'
-                         '.cm-voice-answer .cm-cf-row button[data-cm-confidence=maybe]{background:linear-gradient(160deg,#f3f6cf,#d9e59c);border:1px solid #b9c86f;color:#3e4a10}'
-                         '.cm-voice-answer .cm-cf-row button[data-cm-confidence=unsure]{background:linear-gradient(160deg,#e9e8fa,#c6cbec);border:1px solid #a2a9d6;color:#2f3566}'
+                         ':is(.cm-voice-answer,.cm-nf) .cm-cf-row button[data-cm-confidence=sure]{background:linear-gradient(160deg,#ffe3c2,#ffc48f);border:1px solid #e9a468;color:#5c2f08}'
+                         ':is(.cm-voice-answer,.cm-nf) .cm-cf-row button[data-cm-confidence=maybe]{background:linear-gradient(160deg,#f3f6cf,#d9e59c);border:1px solid #b9c86f;color:#3e4a10}'
+                         ':is(.cm-voice-answer,.cm-nf) .cm-cf-row button[data-cm-confidence=unsure]{background:linear-gradient(160deg,#e9e8fa,#c6cbec);border:1px solid #a2a9d6;color:#2f3566}'
                          '.cm-cf-invite:not(:empty){display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.cm-cf-invite p{margin:0;font-size:16px}.cm-cf-invite button{flex:none;min-height:44px;margin:0}')
 
 
@@ -5520,6 +5521,11 @@ def _kotoba_confidence_frontend(frontend):
         ("  confirm.hidden=match===null||listening;\n", "  confirm.cmFor(match);confirm.hidden=match===null||listening;\n"),
         ("cmSubmit(v,correct,null,inputMethod);if(cmDrRedoStart(v,correct))return;", "cmSubmit(v,correct,null,inputMethod);cmCfRecord(correct);if(cmDrRedoStart(v,correct))return;"),
         ("cmDrRedoApply(r);session.answers.push(r);", "if(cmCfTake())r.confidence=cmCfTake();cmDrRedoApply(r);session.answers.push(r);"),
+        # 「どれでもない」のあとに声で答えたときも、同じ3つのボタンで決める。
+        ("  box.append(el('div',{class:'cm-nf-row'},[btn('この[[答|こた]]えで[[答|こた]]える',()=>cmNfConfirm(q),'primary'),btn('🎤 もう[[一度|いちど]][[話|はな]]す',()=>cmNfRecord(q),'ghost')]));",
+         "  box.append(cmCfButtons(level=>{cmNfSet({confidence:level});cmNfConfirm(q)},btn),btn('🎤 もう[[一度|いちど]][[話|はな]]す',()=>cmNfRecord(q),'ghost wide'));"),
+        ("cmRecorder.last_response_id||null},observation_basis:result.skipped?'explicit_choice':'spoken_answer_ai'}",
+         "cmRecorder.last_response_id||null,...(cmNfState()?.confidence&&!result.skipped?{confidence:cmNfState().confidence}:{})},observation_basis:result.skipped?'explicit_choice':'spoken_answer_ai'}"),
         (" if(!session||!r||r.correct||r.self)return false;\n if(session.cmReasonAt===undefined)", " if(!session||!r||r.correct||r.self||r.confidence==='unsure')return false;\n if(session.cmReasonAt===undefined)"),
         ("if(cmReasonShouldAsk(r))f.append(cmReasonPanel(r));", "if(cmReasonShouldAsk(r))f.append(cmReasonPanel(r));if(cmCfInvited(r))f.append(cmCfInvitePanel());"),
         ("const base=cmFeedbackNarrationBase(q,r);return nf?", "let base=cmFeedbackNarrationBase(q,r);if(cmCfInvited(r))base=[...(Array.isArray(base)?base:[base]),cmNfPlain(CM_CF_INVITE)];return nf?"),
@@ -6438,7 +6444,23 @@ def commit_events(client,profile,device,writer,state,revision,events,active):
             return save_state(client,profile,state,revision),sorted(retired_ids),True,False
     else:
         retired_ids=set()
-    canonical=normalize_events(events,profile,older)
+    try:
+        canonical=normalize_events(events,profile,older)
+    except ValueError as whole:
+        # 形が合わない記録が1件でもあると、その端末の新しい記録まで保存できなくなる（2026-12-29の日本語検定の記録で発生）。
+        # 1件ずつ確かめ、通らないものだけを内容ごと別の表に残して、ほかは保存する。
+        canonical,invalid=[],[]
+        for e in events:
+            try:canonical+=normalize_events([e],profile,older)
+            except ValueError as exc:invalid.append((e,str(exc)))
+        if not invalid or any(not isinstance(e,dict) for e,_ in invalid):raise whole
+        if resolve_identity(client,device)!=profile:raise PermissionError('学習者が切り替わりました。')
+        rows=[{'event_id':_uuid(e.get('event_id')),'profile_id':profile,'source_app':SOURCE_APP,'attempt_id':_uuid(e.get('attempt_id'),True),
+               'event_type':str(e.get('event_type') or '')[:40],'reason':('invalid_event: '+reason)[:200],'event':e} for e,reason in invalid]
+        client.table('chokomana_learning_event_rejects').upsert(rows,on_conflict='event_id',ignore_duplicates=True).execute()
+        retired_ids|={row['event_id'] for row in rows}
+        if not canonical:
+            return save_state(client,profile,state,revision),sorted(retired_ids),True,False
     if resolve_identity(client,device)!=profile:raise PermissionError('学習者が切り替わりました。')
     try:
         # v2：学習の記録とメダルは、画面の保存データの版が古くても・別タブが学習中でも必ず保存する。
