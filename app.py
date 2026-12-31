@@ -1789,6 +1789,174 @@ KENTEI_ROWS, KENTEI_BANK, KENTEI_META, KENTEI_MENUS = kentei_content()
 CATALOG_ROWS += KENTEI_ROWS
 
 
+# ---- 擬音語（2026-12-31）----
+# チャレンジの単元。音を表す言葉（擬音語）と、音のしない様子・気持ちを表す言葉（擬態語）を、場面に合わせて選ぶ。
+# 初級：よく聞く音（動物・乗り物・天気・物・体）。中級：にごる音とにごらない音の感じのちがい、水などの音、さわった感じや見た様子。
+# 上級：気持ち、似た様子の言葉の使い分け、言葉から場面を選ぶ。
+# 音を表す言葉はカタカナ、様子や気持ちを表す言葉はひらがなで書く。問題文はすべて自作。
+# 1問＝（型, 絵, 文, 答え, まちがい3つ, 解説）。絵は絵文字を空白で区切る（+ は大きく、- は小さく出す）。
+# 「どれでもない」が正解の回は、まちがい3つだけを出すので、まちがいは3つとも文に合わないものにする。
+ON_KIND = 'onomatope'
+ON_ROOT = 'kotoba.' + ON_KIND
+ON_COUNT = 8  # 1回の問題数
+# True にすると「きょう やること」の候補に入る（意味段落の DR_ACTIVE と同じ注意が必要）。
+ON_ACTIVE = False
+ON_LEVELS = {'beginner': ('初級', 1), 'intermediate': ('中級', 2), 'advanced': ('上級', 3)}
+ON_ASK = {'音': '（　）に{入|はい}る{音|おと}は、どれ？', '言葉': '（　）に{入|はい}る{言葉|ことば}は、どれ？', '場面': ''}
+# 型：（問い方, ヒント）
+ON_TYPES = {
+    '{動物|どうぶつ}の{声|こえ}': ('音', 'その{動物|どうぶつ}になったつもりで、{鳴|な}き{声|ごえ}をまねしてみよう。'),
+    '{乗|の}り{物|もの}と{道|みち}の{音|おと}': ('音', '{道|みち}や{駅|えき}で{聞|き}いた{音|おと}を{思|おも}い{出|だ}そう。'),
+    '{天気|てんき}と{水|みず}の{音|おと}': ('音', '{雨|あめ}や{水|みず}の{強|つよ}さを、{頭|あたま}の{中|なか}に{思|おも}い{浮|う}かべよう。'),
+    '{物|もの}の{音|おと}': ('音', '{何|なに}が、どうなったときの{音|おと}かを{考|かんが}えよう。'),
+    '{体|からだ}の{音|おと}': ('音', '{自分|じぶん}でもやってみて、どんな{音|おと}がするか{確|たし}かめよう。'),
+    '{音|おと}の{感|かん}じの{違|ちが}い': ('音', '{大|おお}きい{物|もの}か、{小|ちい}さい{物|もの}か。{強|つよ}いか、{弱|よわ}いか。{文|ぶん}の{中|なか}から{手|て}がかりを{探|さが}そう。'),
+    '{場面|ばめん}に{合|あ}う{音|おと}': ('音', '{音|おと}の{大|おお}きさや{速|はや}さを{思|おも}い{浮|う}かべよう。'),
+    '{見|み}た{様子|ようす}・さわった{感|かん}じ': ('言葉', '{目|め}で{見|み}たり、{手|て}でさわったりした{感|かん}じを{思|おも}い{出|だ}そう。'),
+    '{気持|きも}ちや{体|からだ}の{様子|ようす}': ('言葉', '{自分|じぶん}がその{場面|ばめん}にいたら、どんな{気持|きも}ちになるかな。'),
+    '{似|に}た{言葉|ことば}の{使|つか}い{分|わ}け': ('言葉', '{言葉|ことば}を（　）に{入|い}れて、{文|ぶん}を{初|はじ}めから{言|い}ってみよう。'),
+    '{言葉|ことば}に{合|あ}う{場面|ばめん}': ('場面', 'その{言葉|ことば}を{使|つか}って、{場面|ばめん}を{話|はな}してみよう。'),
+}
+_ON_ANIMAL, _ON_RIDE, _ON_WATER, _ON_THING, _ON_BODY, _ON_FEEL, _ON_SCENE, _ON_LOOK, _ON_HEART, _ON_NEAR, _ON_MATCH = ON_TYPES
+ON_QUESTIONS = {
+    'beginner': [
+        (_ON_ANIMAL, '🐕 🚪', '{犬|いぬ}が、{知|し}らない{人|ひと}を{見|み}て（　）とほえた。', 'ワンワン', 'ニャーニャー', 'モーモー', 'ケロケロ', '{犬|いぬ}がほえる{声|こえ}は「ワンワン」です。'),
+        (_ON_ANIMAL, '🐈 🐟', '{猫|ねこ}が、（　）と{鳴|な}いて、えさをほしがっている。', 'ニャーニャー', 'ワンワン', 'カーカー', 'ブーブー', '{猫|ねこ}の{鳴|な}き{声|ごえ}は「ニャーニャー」です。'),
+        (_ON_ANIMAL, '🌅 🐓', '{朝|あさ}{早|はや}く、ニワトリが（　）と{鳴|な}いた。', 'コケコッコー', 'カーカー', 'ケロケロ', 'メーメー', '{朝|あさ}に{鳴|な}くニワトリの{声|こえ}は「コケコッコー」です。'),
+        (_ON_ANIMAL, '🌧️ 🐸', '{雨|あめ}の{日|ひ}、{池|いけ}でカエルが（　）と{鳴|な}いている。', 'ケロケロ', 'ミンミン', 'チュンチュン', 'モーモー', 'カエルの{鳴|な}き{声|ごえ}は「ケロケロ」です。「ミンミン」はセミ、「チュンチュン」はスズメです。'),
+        (_ON_ANIMAL, '☀️ 🌳', '{夏|なつ}の{木|き}で、セミが（　）と{鳴|な}いている。', 'ミンミン', 'ケロケロ', 'コケコッコー', 'メーメー', '{夏|なつ}のセミの{鳴|な}き{声|ごえ}は「ミンミン」です。'),
+        (_ON_RIDE, '🚃 🛤️', '{電車|でんしゃ}が、{線路|せんろ}の{上|うえ}を（　）と{走|はし}る。', 'ガタンゴトン', 'ピーポーピーポー', 'ポチャンポチャン', 'チリンチリン', '{電車|でんしゃ}が{線路|せんろ}のつなぎ{目|め}を{通|とお}ると、「ガタンゴトン」と{音|おと}がします。'),
+        (_ON_RIDE, '🚑 🏥', '{救急車|きゅうきゅうしゃ}が、（　）と{音|おと}を{鳴|な}らして{走|はし}る。', 'ピーポーピーポー', 'ガタンゴトン', 'チリンチリン', 'カンカンカン', '{救急車|きゅうきゅうしゃ}の{音|おと}は「ピーポーピーポー」です。{周|まわ}りの{人|ひと}に「{通|とお}してください」と{知|し}らせます。'),
+        (_ON_RIDE, '🚧 🚃', '{踏切|ふみきり}が（　）と{鳴|な}って、{棒|ぼう}が{下|お}りてきた。', 'カンカンカン', 'ポツポツ', 'ザーザー', 'ピーポーピーポー', '{踏切|ふみきり}は「カンカンカン」と{鳴|な}って、{電車|でんしゃ}が{来|く}ることを{知|し}らせます。'),
+        (_ON_RIDE, '🚲 🔔', '{自転車|じてんしゃ}のベルを（　）と{鳴|な}らした。', 'チリンチリン', 'ドンドン', 'ガタンゴトン', 'パチパチ', '{自転車|じてんしゃ}のベルは、{小|ちい}さくて{高|たか}い「チリンチリン」という{音|おと}がします。'),
+        (_ON_WATER, '+🌧️ +🌧️ ☔', '{強|つよ}い{雨|あめ}が、（　）と{降|ふ}っている。', 'ザーザー', 'ポツポツ', 'ゴロゴロ', 'パチパチ', '{強|つよ}い{雨|あめ}がたくさん{降|ふ}る{音|おと}は「ザーザー」です。「ポツポツ」は、{少|すこ}しずつ{降|ふ}る{雨|あめ}です。'),
+        (_ON_WATER, '☁️ -💧 -💧', '{雨|あめ}が、{少|すこ}しずつ（　）と{降|ふ}り{始|はじ}めた。', 'ポツポツ', 'ザーザー', 'ゴロゴロ', 'ゴシゴシ', '{雨|あめ}が{一|ひと}{粒|つぶ}ずつ{落|お}ちてくる{様子|ようす}は「ポツポツ」です。「ザーザー」は、{強|つよ}い{雨|あめ}です。'),
+        (_ON_WATER, '☁️ ⚡', '{黒|くろ}い{雲|くも}の{中|なか}で、{雷|かみなり}が（　）と{鳴|な}った。', 'ゴロゴロ', 'ザーザー', 'チリンチリン', 'トントン', '{遠|とお}くで{鳴|な}る{雷|かみなり}の、{低|ひく}くて{大|おお}きな{音|おと}は「ゴロゴロ」です。'),
+        (_ON_WATER, '🌬️ 🧢', '{強|つよ}い{風|かぜ}が（　）とふいて、{帽子|ぼうし}が{飛|と}んだ。', 'ビュービュー', 'ポツポツ', 'ゴクゴク', 'コンコン', '{強|つよ}い{風|かぜ}の{音|おと}は「ビュービュー」です。'),
+        (_ON_WATER, '-🪨 🌊', '{小石|こいし}を{池|いけ}に{投|な}げたら、（　）と{音|おと}がした。', 'ポチャン', 'ガチャン', 'パチパチ', 'ピンポーン', '{小|ちい}さな{物|もの}が{水|みず}に{落|お}ちる{音|おと}は「ポチャン」です。'),
+        (_ON_THING, '🏠 🔔', '{玄関|げんかん}のチャイムが（　）と{鳴|な}った。', 'ピンポーン', 'ゴロゴロ', 'ポチャン', 'ザーザー', '{玄関|げんかん}のチャイムの{音|おと}は「ピンポーン」です。だれかが{来|き}た{合図|あいず}です。'),
+        (_ON_THING, '✊ 🚪', 'ドアを（　）とたたいて、「{入|はい}っていいですか。」と{聞|き}いた。', 'トントン', 'ゴクゴク', 'ザーザー', 'ミンミン', 'ドアを{軽|かる}くたたく{音|おと}は「トントン」です。'),
+        (_ON_THING, '+🥁', '{大|おお}きな{太鼓|たいこ}を（　）とたたいた。', 'ドンドン', 'チリンチリン', 'ポツポツ', 'ヒューヒュー', '{太鼓|たいこ}の{大|おお}きくて{低|ひく}い{音|おと}は「ドンドン」です。'),
+        (_ON_THING, '🥛 💥', 'ガラスのコップが{床|ゆか}に{落|お}ちて、（　）と{割|わ}れた。', 'ガチャン', 'ポチャン', 'トントン', 'ゴクゴク', 'ガラスが{割|わ}れる{音|おと}は「ガチャン」です。「ポチャン」は、{水|みず}に{落|お}ちる{音|おと}です。'),
+        (_ON_THING, '🎈 💥', '{風船|ふうせん}が（　）と{割|わ}れて、びっくりした。', 'パーン', 'ポチャン', 'チリーン', 'ザーザー', '{風船|ふうせん}が{急|きゅう}に{割|わ}れる{音|おと}は「パーン」です。'),
+        (_ON_BODY, '👏 👏 😊', '{歌|うた}が{終|お}わると、みんなが（　）と{手|て}をたたいた。', 'パチパチ', 'ゴクゴク', 'ポチャン', 'ゴロゴロ', '{手|て}をたたく{拍手|はくしゅ}の{音|おと}は「パチパチ」です。'),
+        (_ON_BODY, '🥵 🥤', 'のどがかわいたので、{水|みず}を（　）と{飲|の}んだ。', 'ゴクゴク', 'ガリガリ', 'パチパチ', 'カンカン', '{勢|いきお}いよく{飲|の}む{音|おと}は「ゴクゴク」です。「ガリガリ」は、{硬|かた}い{物|もの}をかじる{音|おと}です。'),
+        (_ON_BODY, '🍽️ 😣', 'お{昼|ひる}{前|まえ}に、おなかがすいて（　）と{鳴|な}った。', 'グーグー', 'ハクション', 'ゴクゴク', 'カーカー', 'おなかがすいたときに{鳴|な}る{音|おと}は「グーグー」です。'),
+        (_ON_BODY, '😷 🤒', 'かぜを{引|ひ}いて、（　）とせきが{出|で}た。', 'ゴホンゴホン', 'グーグー', 'パチパチ', 'ゴクゴク', 'せきの{音|おと}は「ゴホンゴホン」です。'),
+        (_ON_BODY, '🤧', '{鼻|はな}がむずむずして、（　）とくしゃみが{出|で}た。', 'ハクション', 'グーグー', 'ゴクゴク', 'トントン', 'くしゃみの{音|おと}は「ハクション」です。'),
+    ],
+    'intermediate': [
+        (_ON_FEEL, '🤫 -🚪', '{赤|あか}ちゃんが{寝|ね}ているので、ドアをそっと{閉|し}めた。（　）と{小|ちい}さな{音|おと}がした。', 'パタン', 'バタン', 'ガシャン', 'ドーン', 'そっと{閉|し}めた{軽|かる}い{音|おと}なので「パタン」です。「バタン」と{濁|にご}ると、{強|つよ}く{閉|し}めた{感|かん}じになります。'),
+        (_ON_FEEL, '🌬️ +🚪', '{強|つよ}い{風|かぜ}で、ドアが{勢|いきお}いよく（　）と{閉|し}まった。', 'バタン', 'パタン', 'ポトン', 'チリン', '{勢|いきお}いよく{閉|し}まった{大|おお}きな{音|おと}なので「バタン」です。{濁|にご}る{音|おと}は、{強|つよ}くて{重|おも}い{感|かん}じがします。'),
+        (_ON_FEEL, '+🪨 🌊', '{大|おお}きな{岩|いわ}が、{海|うみ}に（　）と{落|お}ちた。', 'ドボン', 'ポチャン', 'コツン', 'パタン', '{大|おお}きくて{重|おも}い{物|もの}が{水|みず}に{落|お}ちる{音|おと}は「ドボン」です。「ポチャン」は、{小|ちい}さな{物|もの}が{落|お}ちる{音|おと}です。'),
+        (_ON_FEEL, '-🌰 💧', '{小|ちい}さなドングリが、{水|みず}たまりに（　）と{落|お}ちた。', 'ポチャン', 'ドボン', 'ガチャン', 'バタン', '{小|ちい}さくて{軽|かる}い{物|もの}が{水|みず}に{落|お}ちる{音|おと}は「ポチャン」です。「ドボン」だと、{大|おお}きな{物|もの}の{感|かん}じになります。'),
+        (_ON_FEEL, '-🔵 ➡️', '{小|ちい}さなビー{玉|だま}が、{床|ゆか}を（　）と{転|ころ}がった。', 'コロコロ', 'ゴロゴロ', 'ドスドス', 'ザブザブ', '{小|ちい}さくて{軽|かる}い{物|もの}が{転|ころ}がるので「コロコロ」です。「ゴロゴロ」だと、{大|おお}きくて{重|おも}い{感|かん}じになります。'),
+        (_ON_FEEL, '+🪨 ⛰️', '{大|おお}きな{岩|いわ}が、{山|やま}の{上|うえ}から（　）と{転|ころ}がってきた。', 'ゴロゴロ', 'コロコロ', 'サラサラ', 'パラパラ', '{大|おお}きくて{重|おも}い{物|もの}が{転|ころ}がるので「ゴロゴロ」です。「コロコロ」は、{小|ちい}さくて{軽|かる}い{物|もの}の{感|かん}じです。'),
+        (_ON_FEEL, '+📦 😤', '{重|おも}い{荷物|にもつ}を、{床|ゆか}に（　）と{下|お}ろした。', 'ドスン', 'トン', 'コツン', 'ポトン', '{重|おも}い{物|もの}を{下|お}ろした{音|おと}なので「ドスン」です。「トン」は、{軽|かる}い{物|もの}を{置|お}く{音|おと}です。'),
+        (_ON_FEEL, '-🔔 🍃', '{窓|まど}の{小|ちい}さな{風鈴|ふうりん}が、（　）と{鳴|な}った。', 'チリン', 'ゴーン', 'ドン', 'ガシャン', '{小|ちい}さな{風鈴|ふうりん}の、{高|たか}くて{軽|かる}い{音|おと}は「チリン」です。「ゴーン」は、お{寺|てら}の{大|おお}きな{鐘|かね}の{音|おと}です。'),
+        (_ON_SCENE, '-💧 -💧 🤫', '{細|こま}かい{雨|あめ}が、{静|しず}かに（　）と{降|ふ}っている。', 'シトシト', 'ザーザー', 'バシャバシャ', 'ゴーゴー', '{細|こま}かい{雨|あめ}が{静|しず}かに{降|ふ}る{様子|ようす}は「シトシト」です。「ザーザー」は、{強|つよ}い{雨|あめ}です。'),
+        (_ON_SCENE, '🚰 -💧', '{閉|し}め{忘|わす}れた{水道|すいどう}から、{水|みず}が{一|ひと}{粒|つぶ}ずつ（　）と{落|お}ちている。', 'ポタポタ', 'ジャージャー', 'ザブザブ', 'ゴーゴー', '{水|みず}が{一|ひと}{粒|つぶ}ずつ{落|お}ちる{音|おと}は「ポタポタ」です。「ジャージャー」は、たくさん{流|なが}れる{音|おと}です。'),
+        (_ON_SCENE, '🚰 +💦', '{水道|すいどう}をいっぱいに{開|あ}けると、{水|みず}が（　）と{出|で}た。', 'ジャージャー', 'ポタポタ', 'ポツポツ', 'シトシト', '{水|みず}が{勢|いきお}いよくたくさん{出|で}る{音|おと}は「ジャージャー」です。'),
+        (_ON_SCENE, '🌸 🏞️', '{春|はる}の{小川|おがわ}が、{静|しず}かに（　）と{流|なが}れている。', 'サラサラ', 'ゴーゴー', 'ポタポタ', 'ジュージュー', '{浅|あさ}い{小川|おがわ}が{静|しず}かに{流|なが}れる{音|おと}は「サラサラ」です。「ゴーゴー」は、{水|みず}が{多|おお}くて{激|はげ}しい{音|おと}です。'),
+        (_ON_SCENE, '⛈️ +🌊', '{大雨|おおあめ}のあと、{増|ふ}えた{川|かわ}の{水|みず}が（　）と{激|はげ}しく{流|なが}れている。', 'ゴーゴー', 'サラサラ', 'ポツポツ', 'カサカサ', '{水|みず}が{激|はげ}しく{流|なが}れる{大|おお}きな{音|おと}は「ゴーゴー」です。'),
+        (_ON_SCENE, '🍂 👟', '{乾|かわ}いた{落|お}ち{葉|ば}の{上|うえ}を{歩|ある}くと、（　）と{音|おと}がした。', 'カサカサ', 'ポチャポチャ', 'カンカン', 'ジュージュー', '{乾|かわ}いた{葉|は}がこすれる{軽|かる}い{音|おと}は「カサカサ」です。'),
+        (_ON_SCENE, '🍳 🥩', 'フライパンで、{肉|にく}が（　）と{焼|や}けている。', 'ジュージュー', 'カサカサ', 'ポツポツ', 'チリンチリン', '{油|あぶら}で{焼|や}ける{音|おと}は「ジュージュー」です。{音|おと}だけで、おいしそうな{感|かん}じが{伝|つた}わります。'),
+        (_ON_SCENE, '🍎 😋', '{冷|つめ}たいリンゴをかじると、（　）と{音|おと}がした。', 'シャリシャリ', 'ジュージュー', 'ゴクゴク', 'トントン', '{水気|みずけ}のある{果物|くだもの}をかじる{音|おと}は「シャリシャリ」です。'),
+        (_ON_LOOK, '🌙 ⭐ -⭐ ⭐', '{夜空|よぞら}で、{星|ほし}が（　）と{光|ひか}っている。', 'きらきら', 'ふわふわ', 'ざらざら', 'つるつる', '{星|ほし}が{美|うつく}しく{光|ひか}る{様子|ようす}は「きらきら」です。{音|おと}はしなくても、{様子|ようす}を{表|あらわ}せます。'),
+        (_ON_LOOK, '🐇 ✋', 'ウサギの{毛|け}をなでると、（　）していて{気持|きも}ちがいい。', 'ふわふわ', 'ごつごつ', 'ざらざら', 'ねばねば', '{軽|かる}くて{柔|やわ}らかい{感|かん}じは「ふわふわ」です。'),
+        (_ON_LOOK, '+🪨 ✋', '{山|やま}の{大|おお}きな{岩|いわ}は、（　）していて{硬|かた}い。', 'ごつごつ', 'ふわふわ', 'もちもち', 'ひらひら', '{硬|かた}くて、でこぼこした{感|かん}じは「ごつごつ」です。'),
+        (_ON_LOOK, '🥢 🍚', '{納豆|なっとう}を{混|ま}ぜると、（　）と{糸|いと}を{引|ひ}く。', 'ねばねば', 'さらさら', 'ふわふわ', 'かちかち', 'くっついて{糸|いと}を{引|ひ}く{感|かん}じは「ねばねば」です。「さらさら」は、くっつかない{感|かん}じです。'),
+        (_ON_LOOK, '🎁 😊', 'プレゼントをもらって、{妹|いもうと}が（　）と{笑|わら}っている。', 'にこにこ', 'ぷんぷん', 'しくしく', 'とぼとぼ', 'うれしそうに{笑|わら}う{様子|ようす}は「にこにこ」です。「しくしく」は、{静|しず}かに{泣|な}く{様子|ようす}です。'),
+        (_ON_LOOK, '🧸 😠', 'おもちゃを{壊|こわ}されて、{弟|おとうと}が（　）{怒|おこ}っている。', 'ぷんぷん', 'にこにこ', 'わくわく', 'すやすや', '{怒|おこ}っている{様子|ようす}は「ぷんぷん」です。'),
+        (_ON_LOOK, '🌸 🍃 -🌸', '{桜|さくら}の{花|はな}びらが、{風|かぜ}に{乗|の}って（　）と{落|お}ちてくる。', 'ひらひら', 'ごろごろ', 'ぎらぎら', 'どっしり', '{薄|うす}くて{軽|かる}い{物|もの}が{舞|ま}う{様子|ようす}は「ひらひら」です。'),
+        (_ON_LOOK, '🧊 ⛸️', '{氷|こおり}の{上|うえ}で、（　）と{滑|すべ}って{転|ころ}んだ。', 'つるり', 'ふわり', 'きらり', 'ぺたり', '{滑|すべ}る{様子|ようす}は「つるり」です。「ぺたり」は、くっつく{様子|ようす}です。'),
+    ],
+    'advanced': [
+        (_ON_HEART, '🎒 😄', '{明日|あした}は{遠足|えんそく}だ。{楽|たの}しみで（　）する。', 'わくわく', 'いらいら', 'がっかり', 'うんざり', '{楽|たの}しみで{心|こころ}がはずむ{気持|きも}ちは「わくわく」です。'),
+        (_ON_HEART, '🎤 😳', '{大勢|おおぜい}の{前|まえ}で{発表|はっぴょう}する{番|ばん}が{来|き}て、{胸|むね}が（　）する。', 'どきどき', 'ぺこぺこ', 'きょろきょろ', 'すらすら', '{緊張|きんちょう}して{胸|むね}が{速|はや}く{打|う}つ{様子|ようす}は「どきどき」です。「ぺこぺこ」は、おなかがすいた{様子|ようす}です。'),
+        (_ON_HEART, '🚏 ⌛ 😤', 'バスがなかなか{来|こ}なくて、お{父|とう}さんは（　）し{始|はじ}めた。', 'いらいら', 'うきうき', 'にこにこ', 'ぺらぺら', '{思|おも}いどおりにならず、{落|お}ち{着|つ}かない{気持|きも}ちは「いらいら」です。「うきうき」は、{楽|たの}しい{気持|きも}ちです。'),
+        (_ON_HEART, '🌧️ ⚽ 😞', '{楽|たの}しみにしていた{試合|しあい}が{中止|ちゅうし}になり、（　）した。', 'がっかり', 'うっとり', 'うきうき', 'わくわく', '{楽|たの}しみがなくなって{残念|ざんねん}な{気持|きも}ちは「がっかり」です。'),
+        (_ON_HEART, '🧒 🏠 😌', '{迷子|まいご}になっていた{弟|おとうと}が{見|み}つかって、（　）した。', 'ほっと', 'むかっと', 'がっかり', 'うんざり', '{心配|しんぱい}がなくなって{安心|あんしん}した{気持|きも}ちは「ほっと」です。'),
+        (_ON_HEART, '☀️ 📖 😪', '{日|ひ}なたで{本|ほん}を{読|よ}んでいたら、{眠|ねむ}くなって（　）してきた。', 'うとうと', 'はきはき', 'きびきび', 'わくわく', '{眠|ねむ}くて、{少|すこ}し{寝|ね}かけている{様子|ようす}は「うとうと」です。「きびきび」は、{元気|げんき}に{速|はや}く{動|うご}く{様子|ようす}です。'),
+        (_ON_HEART, '🏃 💦 😵', '{校庭|こうてい}を{何周|なんしゅう}も{走|はし}って、もう（　）に{疲|つか}れた。', 'くたくた', 'ぴかぴか', 'すべすべ', 'ぽかぽか', 'とても{疲|つか}れた{様子|ようす}は「くたくた」です。'),
+        (_ON_HEART, '🚃 👵 😊', '{電車|でんしゃ}でおばあさんに{席|せき}を{譲|ゆず}ったら、お{礼|れい}を{言|い}われた。{心|こころ}が（　）{温|あたた}かくなった。', 'ぽかぽか', 'いらいら', 'びくびく', 'むかむか', '{温|あたた}かくて{気持|きも}ちのよい{様子|ようす}は「ぽかぽか」です。{日|ひ}なたの{温|あたた}かさにも、{心|こころ}の{温|あたた}かさにも{使|つか}えます。'),
+        (_ON_NEAR, '🌇 😍', '{山|やま}の{上|うえ}から、{美|うつく}しい{夕焼|ゆうや}けを（　）と{眺|なが}めた。', 'うっとり', 'うっかり', 'がっかり', 'ぐったり', '{美|うつく}しいものに{心|こころ}を{引|ひ}かれる{様子|ようす}は「うっとり」です。「うっかり」は、{気|き}が{付|つ}かずに{失敗|しっぱい}する{様子|ようす}です。'),
+        (_ON_NEAR, '🔑 😱', '{家|いえ}の{鍵|かぎ}をかけるのを、（　）{忘|わす}れてしまった。', 'うっかり', 'うっとり', 'じっくり', 'しっかり', '{気|き}が{付|つ}かずに{失敗|しっぱい}する{様子|ようす}は「うっかり」です。「うっとり」は、{美|うつく}しいものに{心|こころ}を{引|ひ}かれる{様子|ようす}です。'),
+        (_ON_NEAR, '+☀️ 😎', '{目|め}が{痛|いた}いほどまぶしい{真夏|まなつ}の{太陽|たいよう}が、（　）と{照|て}りつける。', 'ぎらぎら', 'ちらちら', 'ほんのり', 'ふわふわ', '{強|つよ}くてまぶしい{光|ひかり}は「ぎらぎら」です。{星|ほし}の「きらきら」が{濁|にご}ると、{強|つよ}すぎる{光|ひかり}の{感|かん}じになります。'),
+        (_ON_NEAR, '👴 💤', 'おじいさんが、{大|おお}きないびきをかいて（　）{眠|ねむ}っている。', 'ぐうぐう', 'すやすや', 'しくしく', 'ひそひそ', 'いびきをかいて{深|ふか}く{眠|ねむ}る{様子|ようす}は「ぐうぐう」です。「すやすや」は、{静|しず}かに{気持|きも}ちよく{眠|ねむ}る{様子|ようす}です。'),
+        (_ON_NEAR, '👶 👣', '{歩|ある}き{始|はじ}めたばかりの{赤|あか}ちゃんが、（　）と{歩|ある}いてくる。', 'よちよち', 'すたすた', 'のしのし', 'きびきび', '{小|ちい}さな{子|こ}が、{転|ころ}びそうに{歩|ある}く{様子|ようす}は「よちよち」です。「すたすた」は、{速|はや}く{歩|ある}く{様子|ようす}です。'),
+        (_ON_NEAR, '+🐘 👣', '{大|おお}きなゾウが、{重|おも}そうな{足|あし}で（　）と{歩|ある}く。', 'のしのし', 'よちよち', 'ひらひら', 'ちょこちょこ', '{大|おお}きくて{重|おも}いものが、ゆっくり{歩|ある}く{様子|ようす}は「のしのし」です。「ちょこちょこ」は、{小|ちい}さなものが{動|うご}く{様子|ようす}です。'),
+        (_ON_NEAR, '🤫 👂', 'ほかの{人|ひと}に{聞|き}こえないように、（　）と{話|はな}した。', 'ひそひそ', 'はきはき', 'がやがや', 'わいわい', '{小|ちい}さな{声|こえ}でこっそり{話|はな}す{様子|ようす}は「ひそひそ」です。「はきはき」は、よく{聞|き}こえるように{話|はな}す{様子|ようす}です。'),
+        (_ON_NEAR, '🙋 🏫', '{先生|せんせい}に{名前|なまえ}を{呼|よ}ばれて、みんなに{聞|き}こえる{声|こえ}で（　）と{返事|へんじ}をした。', 'はきはき', 'ひそひそ', 'もごもご', 'ぶつぶつ', 'はっきり{話|はな}す{様子|ようす}は「はきはき」です。「もごもご」は、{口|くち}の{中|なか}で{言|い}って{聞|き}こえにくい{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「ぺこぺこ」が{合|あ}う{場面|ばめん}は、どれ？', 'おなかがすいて、{早|はや}くご{飯|はん}が{食|た}べたい。', 'おなかがいっぱいで、もう{食|た}べられない。', 'よく{眠|ねむ}れて、{朝|あさ}から{元気|げんき}だ。', 'ご{飯|はん}がこげて、{苦|にが}い{味|あじ}がする。', '「おなかがぺこぺこ」は、とてもおなかがすいた{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「びしょびしょ」が{合|あ}う{場面|ばめん}は、どれ？', '{傘|かさ}がなくて、{服|ふく}が{全部|ぜんぶ}ぬれた。', '{洗濯物|せんたくもの}が、よく{乾|かわ}いた。', '{服|ふく}に、{少|すこ}しだけ{砂|すな}が{付|つ}いた。', '{新|あたら}しい{服|ふく}を{買|か}ってもらった。', '「びしょびしょ」は、{水|みず}でひどくぬれた{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「ぴったり」が{合|あ}う{場面|ばめん}は、どれ？', '{新|あたら}しい{靴|くつ}が、{足|あし}にちょうど{合|あ}う。', '{靴|くつ}が{大|おお}きくて、すぐに{脱|ぬ}げる。', '{靴|くつ}がきつくて、{足|あし}が{痛|いた}い。', '{靴|くつ}に、{穴|あな}が{開|あ}いてしまった。', '「ぴったり」は、{大|おお}きさなどがちょうど{合|あ}う{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「こっそり」が{合|あ}う{場面|ばめん}は、どれ？', 'だれにも{見|み}つからないように、{部屋|へや}を{出|で}る。', '{大|おお}きな{声|こえ}で{挨拶|あいさつ}をして、{部屋|へや}を{出|で}る。', '{足音|あしおと}を{立|た}てて{走|はし}って、{部屋|へや}を{出|で}る。', 'みんなに{手|て}を{振|ふ}って、{部屋|へや}を{出|で}る。', '「こっそり」は、{人|ひと}に{知|し}られないように{静|しず}かにする{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「ぐずぐず」が{合|あ}う{場面|ばめん}は、どれ？', 'なかなか{着替|きが}えないで、{遅刻|ちこく}しそうだ。', '{起|お}きてすぐに{着替|きが}えて、{朝|あさ}ご{飯|はん}を{食|た}べた。', '{前|まえ}の{日|ひ}に、{着替|きが}えを{用意|ようい}しておいた。', '{弟|おとうと}の{着替|きが}えを、{急|いそ}いで{手伝|てつだ}った。', '「ぐずぐず」は、することをなかなかしない{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「ぎゅうぎゅう」が{合|あ}う{場面|ばめん}は、どれ？', '{朝|あさ}の{電車|でんしゃ}が{満員|まんいん}で、{動|うご}けない。', '{電車|でんしゃ}がすいていて、{席|せき}に{座|すわ}れる。', '{電車|でんしゃ}が、{時間|じかん}どおりに{来|き}た。', '{電車|でんしゃ}の{窓|まど}から、{海|うみ}が{見|み}える。', '「ぎゅうぎゅう」は、すきまがないほど{詰|つ}まった{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「がらがら」が{合|あ}う{場面|ばめん}は、どれ？', '{昼|ひる}の{電車|でんしゃ}に、{人|ひと}がほとんど{乗|の}っていない。', '{電車|でんしゃ}の{席|せき}が、{全部|ぜんぶ}{埋|う}まっている。', '{駅|えき}のホームに、{人|ひと}が{大勢|おおぜい}{並|なら}んでいる。', '{新|あたら}しい{電車|でんしゃ}は、{色|いろ}がきれいだ。', '「がらがら」は、{中|なか}に{人|ひと}や{物|もの}が{少|すく}ない{様子|ようす}です。「ぎゅうぎゅう」の{反対|はんたい}の{様子|ようす}です。'),
+        (_ON_MATCH, '💬 ❓', '「すらすら」が{合|あ}う{場面|ばめん}は、どれ？', '{本|ほん}を、つかえないで{最後|さいご}まで{読|よ}めた。', '{読|よ}めない{字|じ}があって、{何度|なんど}も{止|と}まった。', '{読|よ}みたい{本|ほん}が、{見|み}つからない。', '{本|ほん}を{読|よ}まないで、{棚|たな}に{返|かえ}した。', '「すらすら」は、{止|と}まらずに{進|すす}む{様子|ようす}です。'),
+    ],
+}
+
+
+def onomatope_content():
+    version = CONTENT_VERSION_SM
+    rows, questions, metadata, menus = [], [], {}, {}
+
+    def register(entry_type, entry_id, payload):
+        rows.append(dict(schema_version=1, source_app='kotoba', content_version=version,
+                         entry_type=entry_type, entry_id=entry_id, payload=payload))
+
+    def digest(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    template = next(row['payload'] for row in CATALOG_SUPPLEMENT_ROWS
+                    if row['entry_id'] == 'kotoba.wago.beginner' and row['content_version'] == version)
+    register('skill', ON_ROOT, dict(skill_id=ON_ROOT, label='擬音語', parent_skill_id=None, category_id=ON_KIND,
+                                    definition='音や様子を表す言葉を、場面に合わせて選ぶ力。',
+                                    observation_rule='対応する問題への回答を記録する。内面的理解を直接測定しない。', prerequisite_skill_ids=None,
+                                    progression_group_id=ON_ROOT, difficulty_axes=['content_difficulty'], is_active=True))
+    levels = list(ON_LEVELS)
+    for index, (level, (label, order)) in enumerate(ON_LEVELS.items()):
+        menu = json.loads(json.dumps(template, ensure_ascii=False)
+                          .replace('kotoba.wago', ON_ROOT).replace('"wago"', '"' + ON_KIND + '"').replace('和語', '擬音語'))
+        menu.update(menu_id=f'{ON_ROOT}.{level}', label=f'擬音語・{label}', difficulty_id=level, difficulty_label=label, difficulty_order=order,
+                    skill_ids=[ON_ROOT], available_skill_ids=[ON_ROOT], stamp_char='音', reading='おと', is_active=ON_ACTIVE,
+                    next_menu_ids=[f'{ON_ROOT}.{levels[index + 1]}'] if index + 1 < len(levels) else [],
+                    question_count_default=ON_COUNT, question_count_options=[ON_COUNT], estimated_duration_ms=300000,
+                    selection_instructions=['アプリを開く', 'チャレンジを選ぶ', f'擬音語の難易度を{label}にする', '開始を押す'])
+        menus[menu['menu_id']] = menu
+        register('menu', menu['menu_id'], menu)
+        for number, (word, picture, sentence, answer, *wrong, explanation) in enumerate(ON_QUESTIONS[level], 1):
+            bank_id = f'{ON_KIND}-{level}-{number:02}'
+            ask, hint = ON_TYPES[word]
+            options = [_sm_rb(value) for value in (answer, *wrong)]
+            question = dict(id=bank_id, kind=ON_KIND, level=level, word=_sm_rb(word), prompt=_sm_rb(sentence + ON_ASK[ask]), options=options,
+                            answer=options[0], explanation=_sm_rb(explanation), hint=_sm_rb(hint), emoji='', picture=picture)
+            questions.append(question)
+            snapshot = {key: question[key] for key in ('word', 'prompt', 'options', 'answer', 'explanation', 'hint')}
+            content_hash = digest(json.dumps(question, ensure_ascii=False, sort_keys=True))
+            question_id = f'{bank_id}:{content_hash[:16]}'
+            choices = {value: 'choice-' + digest(value)[:16] for value in options}
+            assert len(choices) == 4, bank_id
+            common = dict(question_id=question_id, question_family_id=ON_ROOT + '.choice', skill_ids=[ON_ROOT], passage_id=None,
+                          related_material_id=bank_id, assessment_method='automatic', response_format='choice')
+            metadata[bank_id] = dict(common, choices=choices)
+            target = _sm_plain(sentence).split('」')[0].lstrip('「') if ask == '場面' else _sm_plain(answer)
+            register('question', question_id, dict(common, legacy_question_id=bank_id, menu_ids=[f'{ON_ROOT}.{level}'],
+                     difficulty_id=level, difficulty_axes={'content_difficulty': level}, content_hash=content_hash,
+                     correct_answer_spec={'choice_id': choices[options[0]], 'assessment': 'exact_choice'},
+                     choice_ids=list(choices.values()), choice_count=len(choices), target_expression=target,
+                     content_snapshot=dict(snapshot, passage=None), is_generated=False, generator_id=None, generator_version=None,
+                     instance_parameters=None, is_active=True))
+    return rows, questions, metadata, menus
+
+
+ONOMATOPE_ROWS, ONOMATOPE_BANK, ONOMATOPE_META, ONOMATOPE_MENUS = onomatope_content()
+CATALOG_ROWS += ONOMATOPE_ROWS
+
+
 if __name__ == '__main__' and len(_cm_sys.argv)>1:
     _cm_option=_cm_sys.argv[1]
     if _cm_option=='--integration-help':
@@ -1808,7 +1976,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.24"
+APP_VERSION = "38.25"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -5175,6 +5343,57 @@ def _kotoba_kentei_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_KENTEI_CSS + '</style>', 1)
 
 
+# ---- 擬音語の画面（2026-12-31）----
+# 場面は絵文字の絵で出す（大きい物・小さい物は、絵の大きさで分かるようにする）。
+# 「バタン」と「パタン」のような言葉は音声認識で聞き分けにくいので、声に加えて、選択肢を押しても答えられるようにする。
+KOTOBA_ONOMATOPE_JS = r"""
+function cmOnIs(q){return !!q&&q.kind==='onomatope'}
+function cmOnPicture(q){
+ const box=el('div',{class:'cm-on-pic','aria-hidden':'true'});
+ for(const part of String(q.picture||'').split(' ').filter(Boolean)){
+  const size=part[0]==='+'?'big':part[0]==='-'?'small':'',node=document.createElement('span');
+  if(size)node.className='cm-on-'+size;
+  node.textContent=size?part.slice(1):part;box.append(node);
+ }
+ return box;
+}
+function cmOnTap(state,choices,choiceList,row,pick){
+ if(!cmOnIs(state.question))return;
+ [...choiceList.children].forEach((node,index)=>{
+  node.classList.add('cm-on-tap');node.tabIndex=0;node.setAttribute('role','button');
+  node.onclick=()=>{if(cmAudioIsCurrent(state)&&cmCanAnswer()){try{cmStopAnswerRecognition()}catch(e){}pick(choices[index])}};
+  node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();node.onclick()}};
+ });
+ row.before(el('p',{class:'muted cm-on-note',text:'[[声|こえ]]で[[答|こた]]えても、[[言葉|ことば]]を[[押|お]]して[[答|こた]]えてもいいよ。'}));
+}
+"""
+KOTOBA_ONOMATOPE_CSS = ('.cm-on-pic{display:flex;justify-content:center;align-items:flex-end;gap:14px;margin:8px 0;padding:10px;border-radius:16px;background:#edf4ef;'
+                        'font-size:48px;line-height:1.25}.cm-on-big{font-size:76px}.cm-on-small{font-size:26px}'
+                        '.cm-spoken-choices li.cm-on-tap{cursor:pointer}.cm-on-note{margin:6px 0;text-align:center}')
+
+
+def _kotoba_onomatope_frontend(frontend):
+    """チャレンジに「擬音語」（初級・中級・上級）を加える。"""
+    setup = ("kinds.onomatope='擬音語'; QUESTION_COUNTS.onomatope=" + str(ON_COUNT) + ';\n'
+             + 'bank.push(...' + json.dumps(ONOMATOPE_BANK, ensure_ascii=False) + ');\n'
+             + 'Object.assign(CM_QUESTION_META,' + json.dumps(ONOMATOPE_META, ensure_ascii=False) + ');\n'
+             + 'Object.assign(CM_MENU_META,' + json.dumps(ONOMATOPE_MENUS, ensure_ascii=False) + ');\n').replace('<', '\\u003c')
+    patches = [
+        ('function cmMedalKey()', "Object.assign(cmRubyWords,{'擬音語':'ぎおんご'});\n" + setup + KOTOBA_ONOMATOPE_JS + 'function cmMedalKey()'),
+        ("||q.kind==='danraku'||cmKtIs(q) ? null :", "||q.kind==='danraku'||cmKtIs(q) ? null : cmOnIs(q) ? cmOnPicture(q) :"),
+        # まちがいは問題ごとに3つ用意してあるので、ほかの問題の言葉はまぜない（ほかの正解になることがあるため）。
+        ("||cmKtIs(q)||!q.answer)return undefined;", "||cmKtIs(q)||cmOnIs(q)||!q.answer)return undefined;"),
+        # 1回の中で、同じ型の問題にかたよらないようにする。
+        (":/^kt/.test(k)&&m!=='review'?cmKtMixIds(", ":(/^kt/.test(k)||k==='onomatope')&&m!=='review'?cmKtMixIds("),
+        (" cmKtTap(state,choices,choiceList,answerRow,label,input,value=>showCandidate(value,'choice'));",
+         " cmKtTap(state,choices,choiceList,answerRow,label,input,value=>showCandidate(value,'choice'));\n cmOnTap(state,choices,choiceList,answerRow,value=>showCandidate(value,'choice'));"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend.replace('</style>', KOTOBA_ONOMATOPE_CSS + '</style>', 1)
+
+
 # メダルチャレンジ：お手本のあと、問題文を声に出して読めたかをマイクで確かめる（2026-12-25）。
 # ・文は区切らない（区切るのは短文読解・要約の長い本文だけ）。長い文も1回押すだけで最後まで読める（息つぎでブラウザの聞き取りが切れたら、自動でつないで続きから聞く）。
 # ・問題文の読みと聞こえた言葉を順番に比べ、6割合えば合格。機械の聞き間違いで進めなくならないよう、2回目は合わなくても先へ進む。
@@ -5580,6 +5799,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_parent_review_frontend(frontend)
     frontend = _kotoba_danraku_frontend(frontend)
     frontend = _kotoba_kentei_frontend(frontend)
+    frontend = _kotoba_onomatope_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
@@ -5685,12 +5905,19 @@ for row in KENTEI_ROWS:
         payload = row['payload']
         bank_id = payload['legacy_question_id']
         QUESTION_META[bank_id] = dict(payload, choices=KENTEI_META[bank_id]['choices'], category_id=bank_id.split('-')[0])
+SUPPLEMENT_IDS.update((r['content_version'], r['entry_id']) for r in ONOMATOPE_ROWS)
+for row in ONOMATOPE_ROWS:
+    if row['entry_type'] == 'question':
+        payload = row['payload']
+        bank_id = payload['legacy_question_id']
+        QUESTION_META[bank_id] = dict(payload, choices=ONOMATOPE_META[bank_id]['choices'], category_id=ON_KIND)
 # 要約の問題を作り直すと問題IDが変わるので、教材台帳を出し直すよう、中身から版の印を作る。
 SUPPLEMENT_RELEASE = 'exam-wago-2-kanji-1-summary-' + hashlib.sha256(
     '\n'.join(sorted(r['entry_id'] for r in SUMMARY_ROWS)).encode()).hexdigest()[:12]
 # 意味段落の教材（問題・メニューの is_active）を変えたときも、教材台帳を出し直す。
 SUPPLEMENT_RELEASE += '-danraku-' + hashlib.sha256(json.dumps(DANRAKU_ROWS, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
 SUPPLEMENT_RELEASE += '-kentei-' + hashlib.sha256(json.dumps(KENTEI_ROWS, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
+SUPPLEMENT_RELEASE += '-onomatope-' + hashlib.sha256(json.dumps(ONOMATOPE_ROWS, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
 CORE_CATALOG_ROWS = [r for r in CATALOG_ROWS if (r['content_version'],r['entry_id']) not in SUPPLEMENT_IDS]
 OPPOSITE_CATALOG_ROWS = [r for r in CATALOG_ROWS if r['content_version'] == OPPOSITE_CONTENT_VERSION]
 PREVIOUS_OPPOSITE_CATALOG_ROWS = [r for r in CATALOG_ROWS if r['content_version'] == PREVIOUS_OPPOSITE_VERSION]
@@ -5941,6 +6168,7 @@ def catalog_ready(url,key,version,launch_url):
             releases.append((CONTENT_VERSION, KANJI_ROWS))
             releases.append((CONTENT_VERSION, SUMMARY_ROWS))
             releases.append((CONTENT_VERSION, DANRAKU_ROWS))
+            releases.append((CONTENT_VERSION, ONOMATOPE_ROWS))
             # 日本語検定は単元ごとに分けて、全部の行で確かめる（1つの教材が150行を超えると、最初と最後の行しか確かめないため）。
             releases += [(CONTENT_VERSION, [r for r in KENTEI_ROWS if kind in re.split(r'[.-]', r['entry_id'])]) for kind in KT_UNITS]
             for release_version, release_rows in releases:
