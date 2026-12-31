@@ -1976,7 +1976,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.25"
+APP_VERSION = "38.26"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -5447,6 +5447,19 @@ KOTOBA_ONOMATOPE_CSS = ('.cm-on-pic{display:flex;justify-content:center;margin:6
                         '.cm-spoken-choices li.cm-on-tap{cursor:pointer}.cm-on-note{margin:6px 0;text-align:center}')
 
 
+def _kotoba_status_place_frontend(frontend):
+    """保存・連携の知らせを、画面の下に重ねず、いちばん下に続けて置く（「次へ」が隠れて押せなくなるため。2026-12-31）。"""
+    patches = [
+        ("class:'muted'});document.body.prepend(n)}", "class:'muted'});document.body.append(n)}"),
+        ('#save-status{position:fixed;bottom:10px;right:10px;z-index:1200;max-width:calc(100% - 20px);',
+         '#save-status{position:static;width:fit-content;margin:10px 10px 10px auto;max-width:calc(100% - 20px);'),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend
+
+
 def _kotoba_onomatope_frontend(frontend):
     """チャレンジに「擬音語」（初級・中級・上級）を加える。"""
     setup = ("kinds.onomatope='擬音語'; QUESTION_COUNTS.onomatope=" + str(ON_COUNT) + ';\n'
@@ -5462,6 +5475,10 @@ def _kotoba_onomatope_frontend(frontend):
         (":/^kt/.test(k)&&m!=='review'?cmKtMixIds(", ":(/^kt/.test(k)||k==='onomatope')&&m!=='review'?cmKtMixIds("),
         (" cmKtTap(state,choices,choiceList,answerRow,label,input,value=>showCandidate(value,'choice'));",
          " cmKtTap(state,choices,choiceList,answerRow,label,input,value=>showCandidate(value,'choice'));\n cmOnTap(state,choices,choiceList,answerRow,value=>showCandidate(value,'choice'));"),
+        # 「どれでもない」のあと、マイクが使えない端末では声で答えられず止まるので、そのときだけ答えを見て進めるようにする。
+        ("  box.append(btn('🎤 [[答|こた]]える',()=>cmNfRecord(q),'primary wide'));\n",
+         "  box.append(btn('🎤 [[答|こた]]える',()=>cmNfRecord(q),'primary wide'));\n"
+         "  if(cmOnIs(q)&&/^(マイクが|このブラウザでは)/.test(cmNfState().error||''))box.append(btn('[[答|こた]]えを[[見|み]]て[[進|すす]]む',()=>cmNfDone({skipped:true}),'ghost wide'));\n"),
     ]
     for old, new in patches:
         assert frontend.count(old) == 1, old[:80]
@@ -5875,6 +5892,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_danraku_frontend(frontend)
     frontend = _kotoba_kentei_frontend(frontend)
     frontend = _kotoba_onomatope_frontend(frontend)
+    frontend = _kotoba_status_place_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
