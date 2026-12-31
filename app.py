@@ -1976,7 +1976,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.29"
+APP_VERSION = "38.30"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -5536,6 +5536,45 @@ def _kotoba_confidence_frontend(frontend):
     return frontend.replace('</style>', KOTOBA_CONFIDENCE_CSS + '</style>', 1)
 
 
+# 考えた時間（2027-01-01）：問題文を聞き終えて（または声に出して読み終えて）答えられるようになってから、答え始めるまでの時間を残す。
+# ・画面が出てからの時間（answer_latency_ms）には読み上げの長さが入るため、分からなくて悩んだ時間と区別できなかった。
+# ・学習記録 answer_thinking：read_ms＝問題を聞く・読む時間、think_ms＝答え始める（マイク・文字・選ぶ）まで、
+#   decide_ms＝答え始めてから決めるまで（聞き取りとAIの確認を含む）。足すと answer_latency_ms。画面を閉じていた時間は入らない。
+# ・その問題の最初の答えだけ。画面や操作は変わらない。計測に失敗しても答えは止めない。
+KOTOBA_THINKING_JS = r"""
+function cmThinkMark(key){
+ try{
+  const occ=cmCurrentOccurrence();if(!occ||occ.response_count>0)return;
+  const x=occ.thinking||(occ.thinking={});if(x[key]!==undefined||(key==='act'&&x.open===undefined))return;
+  cmCloseSegment();x[key]=occ.active_ms||0;
+ }catch{}
+}
+function cmThinkRecord(occ,correct,responseId){
+ try{
+  const x=occ.thinking;if(occ.response_count!==1||!x||x.open===undefined)return;
+  const end=occ.active_ms||0,act=x.act===undefined?end:x.act;
+  cmEmit('learning_activity',{activity_type:'answer_thinking',substep_id:null,result:{read_ms:x.open,think_ms:Math.max(0,act-x.open),decide_ms:Math.max(0,end-act),correct,response_id:responseId},observation_basis:'question_finished_to_answer_start'},occ);
+ }catch{}
+}
+"""
+
+
+def _kotoba_thinking_frontend(frontend):
+    """問題を聞き終えてから答え始めるまでの時間を記録する（画面は変えない）。"""
+    patches = [
+        ("function cmOpenQuestionAnswers(state, message){", KOTOBA_THINKING_JS + "function cmOpenQuestionAnswers(state, message){"),
+        (" state.answerReady=true;\n", " state.answerReady=true;\n cmThinkMark('open');\n"),
+        ("  const active={engine:null,retryTimer:null,idle:resetRecognitionControls};\n", "  cmThinkMark('act');\n  const active={engine:null,retryTimer:null,idle:resetRecognitionControls};\n"),
+        ("  method=inputMethod;\n  match=value;\n", "  method=inputMethod;\n  match=value;\n  if(value!==null)cmThinkMark('act');\n"),
+        ("cmRecorder.last_response_id=responseId;cmEmit('response_submitted',payload,occ);",
+         "cmRecorder.last_response_id=responseId;cmEmit('response_submitted',payload,occ);cmThinkRecord(occ,payload.is_correct,responseId);"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend
+
+
 def _kotoba_onomatope_frontend(frontend):
     """チャレンジに「擬音語」（初級・中級・上級）を加える。"""
     setup = ("kinds.onomatope='擬音語'; QUESTION_COUNTS.onomatope=" + str(ON_COUNT) + ';\n'
@@ -5970,6 +6009,7 @@ def component(source_digest='', asset_stamp=()):
     frontend = _kotoba_onomatope_frontend(frontend)
     frontend = _kotoba_status_place_frontend(frontend)
     frontend = _kotoba_confidence_frontend(frontend)
+    frontend = _kotoba_thinking_frontend(frontend)
     arts, art_digest = _kotoba_usage_art()
     frontend = _kotoba_usage_art_frontend(frontend, arts)
     clips, audio, audio_digest = _kotoba_recorded_audio()
