@@ -1976,7 +1976,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 
 TABLE = "chocomana_state"
-APP_VERSION = "38.27"
+APP_VERSION = "38.28"
 def _usage_art_stamp():
     names = ("kotoba_usage_art.bin", "kotoba_usage_art_part2.bin", "kotoba_idiom_art.bin")
     return _asset_stamp(*(name for name in names if Path(__file__).with_name(name).is_file()))
@@ -5504,6 +5504,10 @@ function cmCfInvitePanel(){
 KOTOBA_CONFIDENCE_CSS = ('.cm-cf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}.cm-cf-row[hidden]{display:none!important}'
                          '.cm-voice-answer .cm-cf-row button{width:100%;min-width:0;min-height:52px;margin:0;padding:4px 2px;font-size:17px;white-space:nowrap}'
                          '.cm-cf-row button[data-cm-confidence=none]{grid-column:1/-1}'
+                         # 色と気持ちを結びつける：自信がある＝温かいオレンジ、多分＝おだやかな黄緑、迷い＝もやっとした青紫（正解・不正解の赤と緑は使わない）。
+                         '.cm-voice-answer .cm-cf-row button[data-cm-confidence=sure]{background:linear-gradient(160deg,#ffe3c2,#ffc48f);border:1px solid #e9a468;color:#5c2f08}'
+                         '.cm-voice-answer .cm-cf-row button[data-cm-confidence=maybe]{background:linear-gradient(160deg,#f3f6cf,#d9e59c);border:1px solid #b9c86f;color:#3e4a10}'
+                         '.cm-voice-answer .cm-cf-row button[data-cm-confidence=unsure]{background:linear-gradient(160deg,#e9e8fa,#c6cbec);border:1px solid #a2a9d6;color:#2f3566}'
                          '.cm-cf-invite:not(:empty){display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.cm-cf-invite p{margin:0;font-size:16px}.cm-cf-invite button{flex:none;min-height:44px;margin:0}')
 
 
